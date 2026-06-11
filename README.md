@@ -1,8 +1,6 @@
 # POA Title — Automated Lien Search Platform
 
 **Developed by:** TeQ Mavens Pvt. Ltd.
-**Client:** POA Title / Applega Integration (Annie Martinez)
-**Version:** 1.0 | Week 2 of 9
 
 ---
 
@@ -196,7 +194,7 @@ Copy `Backend/.env.example` to `Backend/.env` and configure:
 
 - [x] **Week 1** — FastAPI foundation, multi-tenancy, webhook API, email service
 - [x] **Week 2** — Celery queue, 6 county scrapers (Batch 1), S3 storage
-- [ ] **Week 3** — County scrapers Batch 2 (6 counties)
+- [x] **Week 3** — County scrapers Batch 2 (Ellis, Guadalupe, Harris, Kendall, Medina, Nueces)
 - [ ] **Week 4** — All 18 counties + OCR pipeline (PyMuPDF)
 - [ ] **Week 5** — Claude AI integration (lien extraction)
 - [ ] **Week 6** — Lien detection engine + NFC PDF generator

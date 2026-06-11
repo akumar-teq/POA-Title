@@ -14,13 +14,13 @@ from app.scrapers.counties.collin   import CollinScraper
 from app.scrapers.counties.comal    import ComalScraper
 from app.scrapers.counties.dallas   import DallasScraper
 
-# ── Week 3 — Batch 2 (to be added) ───────────────────────────────────────────
-# from app.scrapers.counties.ellis      import EllisScraper
-# from app.scrapers.counties.guadalupe  import GuadalupeScraper
-# from app.scrapers.counties.harris     import HarrisScraper
-# from app.scrapers.counties.kendall    import KendallScraper
-# from app.scrapers.counties.medina     import MedinaScraper
-# from app.scrapers.counties.nueces     import NuecesScraper
+# ── Week 3 — Batch 2 ──────────────────────────────────────────────────────────
+from app.scrapers.counties.ellis     import EllisScraper
+from app.scrapers.counties.guadalupe import GuadalupeScraper
+from app.scrapers.counties.harris    import HarrisScraper
+from app.scrapers.counties.kendall   import KendallScraper
+from app.scrapers.counties.medina    import MedinaScraper
+from app.scrapers.counties.nueces    import NuecesScraper
 
 # ── Week 4 — Batch 3 (to be added) ───────────────────────────────────────────
 # from app.scrapers.counties.san_patricio  import SanPatricioScraper
@@ -37,13 +37,13 @@ REGISTRY: dict[str, type[BaseScraper]] = {
     "collin":   CollinScraper,
     "comal":    ComalScraper,
     "dallas":   DallasScraper,
-    # Week 3 (uncomment as built)
-    # "ellis":      EllisScraper,
-    # "guadalupe":  GuadalupeScraper,
-    # "harris":     HarrisScraper,
-    # "kendall":    KendallScraper,
-    # "medina":     MedinaScraper,
-    # "nueces":     NuecesScraper,
+    # Week 3
+    "ellis":     EllisScraper,
+    "guadalupe": GuadalupeScraper,
+    "harris":    HarrisScraper,
+    "kendall":   KendallScraper,
+    "medina":    MedinaScraper,
+    "nueces":    NuecesScraper,
     # Week 4 (uncomment as built)
     # "san patricio": SanPatricioScraper,
     # "tarrant":      TarrantScraper,
