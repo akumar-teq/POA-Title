@@ -42,6 +42,7 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
 
         # ── Week 2: Scrape county portal ───────────────────────────────────
         _update_job_status(job_id, "SCRAPING")
+        result = None
         try:
             scraper = get_scraper(county)
             result = asyncio.run(
@@ -57,7 +58,7 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
             docs_found = len(result.documents)
             logger.info(f"[Worker] Scrape done | ref={reference_id} | docs={docs_found}")
 
-            # Save scraped doc paths to DB (Week 4+ will use these for OCR)
+            # Save scraped doc paths to DB
             if result.documents:
                 _save_scraper_results(job_id, tenant_id, result)
 
@@ -69,7 +70,7 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
         _update_job_status(job_id, "OCR_PROCESSING")
         ocr_texts: list[str] = []
 
-        if result.documents:
+        if result and result.documents:
             from app.ocr.pipeline import process_batch
             pdf_paths = [
                 doc.local_path or doc.s3_path
@@ -83,14 +84,58 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
                 f"| docs={len(pdf_paths)} | extracted={len(ocr_texts)}"
             )
 
-        # ── Week 5: Claude AI analysis  → status AI_ANALYSIS     (coming soon)
+        # ── Week 5: Claude AI analysis ────────────────────────────────────
+        lienholders_found = 0
+        if ocr_texts:
+            _update_job_status(job_id, "AI_ANALYSIS")
+            from app.services.claude_analyzer import analyze_batch, pick_primary_lien
+            from app.repositories.lien_result import LienResultRepository
+            from app.core.database import SyncSessionLocal
+
+            pdf_paths_for_ai = [
+                doc.local_path or doc.s3_path or ""
+                for doc in result.documents
+                if doc.local_path or doc.s3_path
+            ] if result and result.documents else []
+
+            extractions = analyze_batch(ocr_texts, county)
+            logger.info(
+                f"[Worker] AI analysis done | ref={reference_id} "
+                f"| docs_analyzed={len(extractions)}"
+            )
+
+            with SyncSessionLocal() as session:
+                repo = LienResultRepository(session)
+                _, saved_lienholders = repo.save_batch(
+                    job_id=job_id,
+                    tenant_id=tenant_id,
+                    extractions=extractions,
+                    pdf_paths=pdf_paths_for_ai,
+                )
+            lienholders_found = len(saved_lienholders)
+
+            primary = pick_primary_lien(extractions)
+            if primary:
+                logger.info(
+                    f"[Worker] Primary lien | type={primary.get('lien_type')} "
+                    f"| confidence={primary.get('confidence')} | ref={reference_id}"
+                )
+        else:
+            logger.info(f"[Worker] No OCR text — skipping AI analysis | ref={reference_id}")
+
         # ── Week 6: Generate NFC PDF    → status GENERATING_NFC  (coming soon)
         # ── Week 7: Applega writeback   → status WRITING_BACK    (coming soon)
 
         # ── Mark COMPLETED ─────────────────────────────────────────────────
         _update_job_status(job_id, "COMPLETED")
-        logger.info(f"[Worker] Completed | ref={reference_id}")
-        return {"status": "completed", "reference_id": reference_id}
+        logger.info(
+            f"[Worker] Completed | ref={reference_id} | lienholders={lienholders_found}"
+        )
+        return {
+            "status": "completed",
+            "reference_id": reference_id,
+            "lienholders_found": lienholders_found,
+        }
 
     except Exception as exc:
         logger.error(

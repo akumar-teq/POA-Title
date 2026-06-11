@@ -84,13 +84,7 @@ cp .env.example .env
 ### 4. Create the database
 ```bash
 psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE poa_title_db;"
-python -c "
-import asyncio
-from app.core.database import engine
-from app.models import *
-from app.models.base import Base
-asyncio.run(engine.run_sync(Base.metadata.create_all))
-"
+python create_tables.py
 ```
 
 ### 5. Run the server
@@ -196,7 +190,7 @@ Copy `Backend/.env.example` to `Backend/.env` and configure:
 - [x] **Week 2** — Celery queue, 6 county scrapers (Batch 1), S3 storage
 - [x] **Week 3** — County scrapers Batch 2 (Ellis, Guadalupe, Harris, Kendall, Medina, Nueces)
 - [x] **Week 4** — All 18 counties complete + OCR pipeline (PyMuPDF + Tesseract fallback)
-- [ ] **Week 5** — Claude AI integration (lien extraction)
+- [x] **Week 5** — Claude AI integration (lien extraction + LienResult/LienHolder DB models)
 - [ ] **Week 6** — Lien detection engine + NFC PDF generator
 - [ ] **Week 7** — Applega CRM writeback + Admin panel + Next.js frontend
 - [ ] **Week 8** — UAT (100 real cases) + error handling

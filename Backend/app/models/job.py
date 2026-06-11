@@ -65,6 +65,8 @@ class Job(Base, TimestampMixin):
     # Relationships
     tenant: Mapped["Tenant"] = relationship("Tenant", back_populates="jobs", lazy="noload")
     scraper_results: Mapped[list["ScraperResult"]] = relationship("ScraperResult", back_populates="job", lazy="noload", cascade="all, delete-orphan")
+    lien_results: Mapped[list["LienResult"]] = relationship("LienResult", back_populates="job", lazy="noload", cascade="all, delete-orphan")
+    lienholders: Mapped[list["LienHolder"]] = relationship("LienHolder", back_populates="job", lazy="noload", cascade="all, delete-orphan")
     audit_logs: Mapped[list["AuditLog"]] = relationship("AuditLog", back_populates="job", lazy="noload")
     billing: Mapped["BillingRecord | None"] = relationship("BillingRecord", back_populates="job", lazy="noload", uselist=False)
 
