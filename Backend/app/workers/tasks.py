@@ -65,7 +65,24 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
             # County not yet supported — skip scrape, continue pipeline
             logger.warning(f"[Worker] {e} — skipping scrape for ref={reference_id}")
 
-        # ── Week 4: OCR extraction      → status OCR_PROCESSING  (coming soon)
+        # ── Week 4: OCR extraction ────────────────────────────────────────
+        _update_job_status(job_id, "OCR_PROCESSING")
+        ocr_texts: list[str] = []
+
+        if result.documents:
+            from app.ocr.pipeline import process_batch
+            pdf_paths = [
+                doc.local_path or doc.s3_path
+                for doc in result.documents
+                if doc.local_path or doc.s3_path
+            ]
+            ocr_results = process_batch(pdf_paths)
+            ocr_texts = [r.text for r in ocr_results if r.success and r.text]
+            logger.info(
+                f"[Worker] OCR done | ref={reference_id} "
+                f"| docs={len(pdf_paths)} | extracted={len(ocr_texts)}"
+            )
+
         # ── Week 5: Claude AI analysis  → status AI_ANALYSIS     (coming soon)
         # ── Week 6: Generate NFC PDF    → status GENERATING_NFC  (coming soon)
         # ── Week 7: Applega writeback   → status WRITING_BACK    (coming soon)

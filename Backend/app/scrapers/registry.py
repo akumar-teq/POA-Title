@@ -22,12 +22,13 @@ from app.scrapers.counties.kendall   import KendallScraper
 from app.scrapers.counties.medina    import MedinaScraper
 from app.scrapers.counties.nueces    import NuecesScraper
 
-# ── Week 4 — Batch 3 (to be added) ───────────────────────────────────────────
-# from app.scrapers.counties.san_patricio  import SanPatricioScraper
-# from app.scrapers.counties.tarrant       import TarrantScraper
-# from app.scrapers.counties.travis        import TravisScraper
-# from app.scrapers.counties.webb          import WebbScraper
-# from app.scrapers.counties.williamson    import WilliamsonScraper
+# ── Week 4 — Batch 3 ──────────────────────────────────────────────────────────
+from app.scrapers.counties.san_patricio import SanPatricioScraper
+from app.scrapers.counties.tarrant      import TarrantScraper
+from app.scrapers.counties.travis       import TravisScraper
+from app.scrapers.counties.webb         import WebbScraper
+from app.scrapers.counties.williamson   import WilliamsonScraper
+from app.scrapers.counties.hays         import HaysScraper
 
 REGISTRY: dict[str, type[BaseScraper]] = {
     # Week 2
@@ -44,12 +45,13 @@ REGISTRY: dict[str, type[BaseScraper]] = {
     "kendall":   KendallScraper,
     "medina":    MedinaScraper,
     "nueces":    NuecesScraper,
-    # Week 4 (uncomment as built)
-    # "san patricio": SanPatricioScraper,
-    # "tarrant":      TarrantScraper,
-    # "travis":       TravisScraper,
-    # "webb":         WebbScraper,
-    # "williamson":   WilliamsonScraper,
+    # Week 4
+    "san patricio": SanPatricioScraper,
+    "tarrant":      TarrantScraper,
+    "travis":       TravisScraper,
+    "webb":         WebbScraper,
+    "williamson":   WilliamsonScraper,
+    "hays":         HaysScraper,
 }
 
 

@@ -195,7 +195,7 @@ Copy `Backend/.env.example` to `Backend/.env` and configure:
 - [x] **Week 1** — FastAPI foundation, multi-tenancy, webhook API, email service
 - [x] **Week 2** — Celery queue, 6 county scrapers (Batch 1), S3 storage
 - [x] **Week 3** — County scrapers Batch 2 (Ellis, Guadalupe, Harris, Kendall, Medina, Nueces)
-- [ ] **Week 4** — All 18 counties + OCR pipeline (PyMuPDF)
+- [x] **Week 4** — All 18 counties complete + OCR pipeline (PyMuPDF + Tesseract fallback)
 - [ ] **Week 5** — Claude AI integration (lien extraction)
 - [ ] **Week 6** — Lien detection engine + NFC PDF generator
 - [ ] **Week 7** — Applega CRM writeback + Admin panel + Next.js frontend
