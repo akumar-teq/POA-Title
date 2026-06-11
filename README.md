@@ -1,0 +1,211 @@
+# POA Title — Automated Lien Search Platform
+
+**Developed by:** TeQ Mavens Pvt. Ltd.
+**Client:** POA Title / Applega Integration (Annie Martinez)
+**Version:** 1.0 | Week 2 of 9
+
+---
+
+## Overview
+
+POA Title is a fully automated lien search and document analysis platform for Texas law firms. It integrates with the Applega CRM to receive search requests, scrapes 18 Texas county public records portals, extracts structured lien data using Claude AI, generates Nothing Further Certificates (NFC), and writes results back to Applega.
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Backend API | Python 3.10 + FastAPI |
+| Task Queue | Celery + Redis |
+| Database | PostgreSQL + SQLAlchemy 2.0 async |
+| Scraping | Playwright (headless Chromium) |
+| OCR | PyMuPDF + Tesseract (Week 4) |
+| AI Extraction | Claude AI — `claude-sonnet-4-6` |
+| Document Storage | AWS S3 |
+| Email | Gmail SMTP |
+| Frontend | Next.js (Week 7) |
+
+---
+
+## Project Structure
+
+```
+poa_title/
+├── Backend/                    # FastAPI backend (Python)
+│   ├── app/
+│   │   ├── api/v1/            # API endpoints
+│   │   │   └── endpoints/
+│   │   │       ├── webhook.py       # Search request intake
+│   │   │       ├── inbound_email.py # Email-based trigger
+│   │   │       └── health.py
+│   │   ├── core/              # Config, DB, Redis, Tenant middleware
+│   │   ├── models/            # SQLAlchemy models (Job, Tenant, etc.)
+│   │   ├── repositories/      # Data access layer (tenant-scoped)
+│   │   ├── scrapers/          # Playwright county scrapers
+│   │   │   └── counties/      # One file per Texas county
+│   │   ├── services/          # Email, Claude AI, queue services
+│   │   └── workers/           # Celery tasks (pipeline)
+│   ├── requirements.txt
+│   ├── server.py
+│   └── .env.example           # Copy to .env and fill in credentials
+└── Frontend/                  # Next.js frontend (Week 7)
+```
+
+---
+
+## Setup — Local Development
+
+### Prerequisites
+- Python 3.10+
+- PostgreSQL 14+
+- Redis 7+
+- Node.js 18+ (for Frontend — Week 7)
+
+### 1. Clone the repo
+```bash
+git clone https://github.com/akumar-teq/POA-Title.git
+cd POA-Title
+```
+
+### 2. Set up Backend
+```bash
+cd Backend
+python -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+playwright install chromium
+```
+
+### 3. Configure environment
+```bash
+cp .env.example .env
+# Edit .env and fill in all required values
+```
+
+### 4. Create the database
+```bash
+psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE poa_title_db;"
+python -c "
+import asyncio
+from app.core.database import engine
+from app.models import *
+from app.models.base import Base
+asyncio.run(engine.run_sync(Base.metadata.create_all))
+"
+```
+
+### 5. Run the server
+
+**Terminal 1 — API Server:**
+```bash
+python server.py
+```
+
+**Terminal 2 — Celery Worker:**
+```bash
+celery -A app.workers.celery_app worker --loglevel=info
+```
+
+API available at: `http://localhost:8000`
+API docs at: `http://localhost:8000/api/docs`
+
+---
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/v1/health` | Health check |
+| POST | `/api/v1/webhook/search` | Submit NFC search request |
+| GET | `/api/v1/webhook/status/{reference_id}` | Get job status |
+| POST | `/api/v1/email/inbound-email` | Inbound email trigger (SendGrid/Mailgun) |
+
+### Authentication
+All endpoints require the `x-api-key` header with the tenant API key.
+
+### Example — Submit Search
+```bash
+curl -X POST http://localhost:8000/api/v1/webhook/search \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: your-tenant-api-key" \
+  -d '{
+    "matter_id": "MATTER-001",
+    "account_id": "ACC-001",
+    "file_number": "FN-2024-001",
+    "homeowner_name": "John Smith",
+    "property_address": "123 Main St, Austin TX 78701",
+    "county": "Travis",
+    "firm_id": "FIRM-001"
+  }'
+```
+
+---
+
+## County Coverage
+
+| Week | Batch | Counties |
+|---|---|---|
+| Week 2 ✅ | Batch 1 | Atascosa, Bexar, Brewster, Collin, Comal, Dallas |
+| Week 3 | Batch 2 | Ellis, Guadalupe, Harris, Kendall, Medina, Nueces |
+| Week 4 | Batch 3 | San Patricio, Tarrant, Travis, Webb, Williamson + 1 |
+
+---
+
+## Pipeline (Full Flow)
+
+```
+Search Request (Email or Webhook)
+    ↓
+Job created in PostgreSQL (status: QUEUED)
+    ↓
+Celery worker picks up job
+    ↓
+SCRAPING — Playwright downloads Deed + Deed of Trust PDFs from county portal
+    ↓
+OCR_PROCESSING — PyMuPDF extracts text from scanned PDFs (Week 4)
+    ↓
+AI_ANALYSIS — Claude AI extracts 8 structured fields + lien type (Week 5)
+    ↓
+GENERATING_NFC — Nothing Further Certificate PDF generated (Week 6)
+    ↓
+WRITING_BACK — Results written to Applega CRM, emails sent (Week 7)
+    ↓
+COMPLETED
+```
+
+---
+
+## Environment Variables
+
+Copy `Backend/.env.example` to `Backend/.env` and configure:
+
+| Variable | Description |
+|---|---|
+| `DATABASE_URL` | PostgreSQL async connection string |
+| `REDIS_URL` | Redis connection string |
+| `ANTHROPIC_API_KEY` | Claude AI API key (console.anthropic.com) |
+| `SMTP_EMAIL` | Gmail address for sending emails |
+| `SMTP_PASSWORD` | Gmail app password |
+| `AWS_ACCESS_KEY_ID` | AWS S3 access key |
+| `AWS_SECRET_ACCESS_KEY` | AWS S3 secret key |
+
+---
+
+## Weekly Progress
+
+- [x] **Week 1** — FastAPI foundation, multi-tenancy, webhook API, email service
+- [x] **Week 2** — Celery queue, 6 county scrapers (Batch 1), S3 storage
+- [ ] **Week 3** — County scrapers Batch 2 (6 counties)
+- [ ] **Week 4** — All 18 counties + OCR pipeline (PyMuPDF)
+- [ ] **Week 5** — Claude AI integration (lien extraction)
+- [ ] **Week 6** — Lien detection engine + NFC PDF generator
+- [ ] **Week 7** — Applega CRM writeback + Admin panel + Next.js frontend
+- [ ] **Week 8** — UAT (100 real cases) + error handling
+- [ ] **Week 9** — Final QA + go-live
+
+---
+
+## License
+
+Proprietary — TeQ Mavens Pvt. Ltd. All rights reserved.
