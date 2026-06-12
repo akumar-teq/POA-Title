@@ -96,6 +96,41 @@ export interface Pagination {
   pages: number;
 }
 
+export interface BillingRecord {
+  id: string;
+  job_id: string;
+  reference_id: string;
+  county: string;
+  lien_type: string | null;
+  amount_usd: number;
+  billed_at: string;
+  week_number: number;
+  year: number;
+}
+
+export interface MonthlyBreakdown {
+  year: number;
+  month: number;
+  count: number;
+  total_usd: number;
+}
+
+export interface BillingSummary {
+  total_searches: number;
+  total_usd: number;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  job_id: string | null;
+  event: string;
+  level: string;
+  message: string;
+  meta: Record<string, unknown> | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
 // ── API calls ─────────────────────────────────────────────────────────────────
 
 export const api = {
@@ -128,4 +163,34 @@ export const api = {
     }>(`/admin/jobs/${id}`),
 
   nfcUrl: (id: string) => `${BASE}/api/v1/admin/jobs/${id}/nfc`,
+
+  billing: (params: { year?: number; month?: number; page?: number; per_page?: number }) => {
+    const q = new URLSearchParams();
+    if (params.year)     q.set("year",     String(params.year));
+    if (params.month)    q.set("month",    String(params.month));
+    if (params.page)     q.set("page",     String(params.page));
+    if (params.per_page) q.set("per_page", String(params.per_page));
+    return apiFetch<{
+      success: boolean;
+      data: {
+        records: BillingRecord[];
+        summary: BillingSummary;
+        monthly_breakdown: MonthlyBreakdown[];
+        pagination: Pagination;
+      };
+    }>(`/cms/billing?${q}`);
+  },
+
+  auditLogs: (params: { event?: string; level?: string; job_id?: string; page?: number; per_page?: number }) => {
+    const q = new URLSearchParams();
+    if (params.event)    q.set("event",    params.event);
+    if (params.level)    q.set("level",    params.level);
+    if (params.job_id)   q.set("job_id",   params.job_id);
+    if (params.page)     q.set("page",     String(params.page));
+    if (params.per_page) q.set("per_page", String(params.per_page));
+    return apiFetch<{
+      success: boolean;
+      data: { logs: AuditLogEntry[]; pagination: Pagination };
+    }>(`/cms/audit-logs?${q}`);
+  },
 };

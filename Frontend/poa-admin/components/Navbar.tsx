@@ -12,6 +12,8 @@ export default function Navbar() {
       </Link>
       <div className="flex items-center gap-6 text-sm text-white/80">
         <Link href="/" className="hover:text-white transition-colors">Dashboard</Link>
+        <Link href="/billing" className="hover:text-white transition-colors">Billing</Link>
+        <Link href="/audit" className="hover:text-white transition-colors">Audit Log</Link>
         <a
           href="http://localhost:8000/api/docs"
           target="_blank"

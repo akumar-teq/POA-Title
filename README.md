@@ -124,6 +124,12 @@ npm run dev
 
 Admin dashboard at: `http://localhost:3000`
 
+Pages available:
+- `/` — Dashboard (stats + jobs table)
+- `/jobs/{id}` — Job detail with lienholders and AI results
+- `/billing` — Billing history with monthly breakdown
+- `/audit` — Audit log viewer with event/level/job filters
+
 **Login:** Enter your tenant API key in the login box.
 To get the test API key from the database:
 ```bash
@@ -152,6 +158,10 @@ with SyncSessionLocal() as s:
 | GET | `/api/v1/admin/jobs` | List jobs with pagination + filters |
 | GET | `/api/v1/admin/jobs/{job_id}` | Job detail with lienholders + AI results |
 | GET | `/api/v1/admin/jobs/{job_id}/nfc` | Download NFC PDF |
+| GET | `/api/v1/cms/tenant` | Tenant profile + config |
+| GET | `/api/v1/cms/billing` | Billing records with monthly breakdown |
+| GET | `/api/v1/cms/audit-logs` | Paginated audit log viewer |
+| GET | `/api/v1/cms/pipeline-health` | Error rate, avg completion time, status counts |
 
 ### Authentication
 All endpoints require the `x-api-key` header with the tenant API key.
@@ -233,8 +243,38 @@ Copy `Backend/.env.example` to `Backend/.env` and configure:
 - [x] **Week 5** — Claude AI integration (lien extraction + LienResult/LienHolder DB models)
 - [x] **Week 6** — Lien detection engine + NFC PDF generator (reportlab)
 - [x] **Week 7** — Applega CRM writeback + Admin panel + Next.js frontend (poa-admin)
-- [ ] **Week 8** — UAT (100 real cases) + error handling
+- [x] **Week 8** — CMS (billing + audit logs + pipeline health) + test suite + UAT runner
 - [ ] **Week 9** — Final QA + go-live
+
+---
+
+## Running Tests (Week 8)
+
+```bash
+cd Backend
+source venv/bin/activate
+pytest tests/ -v --cov=app --cov-report=term-missing
+```
+
+## UAT Runner
+
+Submit test cases against the live API:
+
+```bash
+cd Backend
+source venv/bin/activate
+
+# Quick smoke test (10 cases)
+python tests/uat_runner.py --count 10 --api-key your-api-key
+
+# Full 100-case UAT
+python tests/uat_runner.py --count 100 --delay 2.0 --api-key your-api-key
+
+# Point at production server
+python tests/uat_runner.py --count 100 --api-url https://api.poatitle.com --api-key your-api-key
+```
+
+Results are saved to `uat_results_YYYYMMDD_HHMMSS.json`.
 
 ---
 

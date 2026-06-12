@@ -174,6 +174,23 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
             # Writeback is non-fatal — job still completes, email still sends
             logger.error(f"[Worker] Applega writeback failed | ref={reference_id} | {wb_err}")
 
+        # ── Week 8: Billing record + audit log ───────────────────────────────
+        _create_billing_record(
+            job_id=job_id,
+            tenant_id=tenant_id,
+            reference_id=reference_id,
+            county=county,
+            lien_summary=lien_summary,
+        )
+        _write_audit_log(
+            tenant_id=tenant_id,
+            job_id=job_id,
+            event="JOB_COMPLETED",
+            level="info",
+            message=f"Search completed | lienholders={lienholders_found} | county={county}",
+            meta={"lienholders_found": lienholders_found, "has_nfc": bool(nfc_pdf_path)},
+        )
+
         # ── Mark COMPLETED + send completion email ─────────────────────────
         _update_job_status(job_id, "COMPLETED")
         logger.info(
@@ -382,3 +399,79 @@ def _update_job_nfc_path(job_id: str, nfc_path: str) -> None:
             session.commit()
     except Exception as e:
         logger.error(f"[Worker] NFC path update failed | job_id={job_id} | {e}")
+
+
+def _create_billing_record(
+    job_id: str,
+    tenant_id: str,
+    reference_id: str,
+    county: str,
+    lien_summary,
+) -> None:
+    """Create a BillingRecord when a job completes. Uses price from TenantConfig."""
+    try:
+        from app.core.database import SyncSessionLocal
+        from app.models.billing import BillingRecord
+        from app.models.tenant import TenantConfig
+        from app.models.job import LienType
+        from datetime import datetime, timezone
+
+        with SyncSessionLocal() as session:
+            # Get billing rate from tenant config (default $5.00 = 500 cents)
+            cfg = session.query(TenantConfig).filter_by(tenant_id=tenant_id).first()
+            price_cents = cfg.price_per_search_cents if cfg else 500
+
+            type_map = {
+                "Purchase Money":        LienType.PURCHASE_MONEY,
+                "Owelty of Partition":   LienType.OWELTY_OF_PARTITION,
+                "Renewal and Extension": LienType.RENEWAL_AND_EXTENSION,
+                "Cash Advanced/HELOC":   LienType.CASH_ADVANCED_HELOC,
+            }
+            lien_type_enum = None
+            if lien_summary:
+                lien_type_enum = type_map.get(lien_summary.primary_lien_type)
+
+            now = datetime.now(timezone.utc)
+            record = BillingRecord(
+                tenant_id=tenant_id,
+                job_id=job_id,
+                reference_id=reference_id,
+                county=county,
+                lien_type=lien_type_enum,
+                amount_cents=price_cents,
+                billed_at=now,
+                week_number=now.isocalendar()[1],
+                year=now.year,
+            )
+            session.add(record)
+            session.commit()
+            logger.info(f"[Worker] Billing record created | ref={reference_id} | ${price_cents/100:.2f}")
+    except Exception as e:
+        logger.error(f"[Worker] Billing record failed | job_id={job_id} | {e}")
+
+
+def _write_audit_log(
+    tenant_id: str,
+    job_id: str,
+    event: str,
+    level: str,
+    message: str,
+    meta: dict | None = None,
+) -> None:
+    """Write an audit log entry from within the Celery worker."""
+    try:
+        from app.core.database import SyncSessionLocal
+        from app.models.audit_log import AuditLog
+
+        with SyncSessionLocal() as session:
+            session.add(AuditLog(
+                tenant_id=tenant_id,
+                job_id=job_id,
+                event=event,
+                level=level,
+                message=message,
+                meta=meta,
+            ))
+            session.commit()
+    except Exception as e:
+        logger.error(f"[Worker] Audit log failed | event={event} | {e}")
