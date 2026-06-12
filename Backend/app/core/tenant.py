@@ -36,6 +36,10 @@ class TenantMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request: Request, call_next):
+        # Let CORS preflight pass through — no API key needed for OPTIONS
+        if request.method == "OPTIONS":
+            return await call_next(request)
+
         if request.url.path in _PUBLIC_PATHS or request.url.path.startswith("/api/docs"):
             return await call_next(request)
 

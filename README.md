@@ -87,20 +87,56 @@ psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE poa_title_db;"
 python create_tables.py
 ```
 
-### 5. Run the server
+### 5. Run the backend
 
-**Terminal 1 — API Server:**
+Open **3 separate terminals**, all inside `Backend/` with the venv active:
+
+**Terminal 1 — FastAPI server:**
 ```bash
+cd /var/www/html/poa_title/Backend
+source venv/bin/activate
 python server.py
 ```
+API available at: `http://localhost:8000`
+API docs at: `http://localhost:8000/api/docs`
 
-**Terminal 2 — Celery Worker:**
+**Terminal 2 — Celery worker (pipeline):**
 ```bash
+cd /var/www/html/poa_title/Backend
+source venv/bin/activate
 celery -A app.workers.celery_app worker --loglevel=info
 ```
 
-API available at: `http://localhost:8000`
-API docs at: `http://localhost:8000/api/docs`
+**Terminal 3 — Redis (if not running as a service):**
+```bash
+redis-server
+```
+
+---
+
+### 6. Run the frontend (Admin Dashboard)
+
+```bash
+cd /var/www/html/poa_title/Frontend/poa-admin
+npm install       # first time only
+npm run dev
+```
+
+Admin dashboard at: `http://localhost:3000`
+
+**Login:** Enter your tenant API key in the login box.
+To get the test API key from the database:
+```bash
+cd /var/www/html/poa_title/Backend
+source venv/bin/activate
+python -c "
+from app.core.database import SyncSessionLocal
+from app.models.tenant import Tenant
+with SyncSessionLocal() as s:
+    for t in s.query(Tenant).all():
+        print(f'Firm: {t.firm_id}  →  API Key: {t.api_key}')
+"
+```
 
 ---
 

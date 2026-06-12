@@ -1,9 +1,27 @@
 "use client";
 import { useState, useEffect } from "react";
 
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+async function validateKey(apiKey: string): Promise<{ ok: boolean; error: string }> {
+  try {
+    const res = await fetch(`${BASE}/api/v1/admin/stats`, {
+      headers: { "x-api-key": apiKey },
+    });
+    if (res.ok) return { ok: true, error: "" };
+    if (res.status === 401 || res.status === 403)
+      return { ok: false, error: "Invalid API key — please check and try again." };
+    return { ok: false, error: `Server error (${res.status}) — try again.` };
+  } catch {
+    return { ok: false, error: "Cannot reach backend at " + BASE + " — is the server running?" };
+  }
+}
+
 export default function ApiKeyGate({ children }: { children: React.ReactNode }) {
-  const [key, setKey]       = useState("");
-  const [input, setInput]   = useState("");
+  const [key, setKey]         = useState("");
+  const [input, setInput]     = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError]     = useState("");
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -11,9 +29,19 @@ export default function ApiKeyGate({ children }: { children: React.ReactNode }) 
     setKey(localStorage.getItem("poa_api_key") ?? "");
   }, []);
 
-  const save = () => {
-    localStorage.setItem("poa_api_key", input.trim());
-    setKey(input.trim());
+  const signIn = async () => {
+    const trimmed = input.trim();
+    if (!trimmed) return;
+    setLoading(true);
+    setError("");
+    const result = await validateKey(trimmed);
+    setLoading(false);
+    if (result.ok) {
+      localStorage.setItem("poa_api_key", trimmed);
+      setKey(trimmed);
+    } else {
+      setError(result.error);
+    }
   };
 
   if (!mounted) return null;
@@ -36,17 +64,24 @@ export default function ApiKeyGate({ children }: { children: React.ReactNode }) 
           </p>
           <input
             type="password"
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm mb-3 focus:outline-none focus:ring-2 focus:ring-[#1a3c5e]"
+            className={`w-full border rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-[#1a3c5e] ${
+              error ? "border-red-400" : "border-slate-300"
+            }`}
             placeholder="x-api-key"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && save()}
+            onChange={(e) => { setInput(e.target.value); setError(""); }}
+            onKeyDown={(e) => e.key === "Enter" && signIn()}
+            disabled={loading}
           />
+          {error && (
+            <p className="text-xs text-red-600 mb-3">{error}</p>
+          )}
           <button
-            onClick={save}
-            className="w-full bg-[#1a3c5e] text-white rounded-lg py-2 text-sm font-medium hover:bg-[#15304e] transition-colors"
+            onClick={signIn}
+            disabled={loading || !input.trim()}
+            className="w-full bg-[#1a3c5e] text-white rounded-lg py-2 text-sm font-medium hover:bg-[#15304e] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Sign In
+            {loading ? "Verifying…" : "Sign In"}
           </button>
         </div>
       </div>
