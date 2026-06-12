@@ -112,6 +112,10 @@ API docs at: `http://localhost:8000/api/docs`
 | POST | `/api/v1/webhook/search` | Submit NFC search request |
 | GET | `/api/v1/webhook/status/{reference_id}` | Get job status |
 | POST | `/api/v1/email/inbound-email` | Inbound email trigger (SendGrid/Mailgun) |
+| GET | `/api/v1/admin/stats` | Dashboard stats (completed/active/failed counts) |
+| GET | `/api/v1/admin/jobs` | List jobs with pagination + filters |
+| GET | `/api/v1/admin/jobs/{job_id}` | Job detail with lienholders + AI results |
+| GET | `/api/v1/admin/jobs/{job_id}/nfc` | Download NFC PDF |
 
 ### Authentication
 All endpoints require the `x-api-key` header with the tenant API key.
@@ -192,7 +196,7 @@ Copy `Backend/.env.example` to `Backend/.env` and configure:
 - [x] **Week 4** — All 18 counties complete + OCR pipeline (PyMuPDF + Tesseract fallback)
 - [x] **Week 5** — Claude AI integration (lien extraction + LienResult/LienHolder DB models)
 - [x] **Week 6** — Lien detection engine + NFC PDF generator (reportlab)
-- [ ] **Week 7** — Applega CRM writeback + Admin panel + Next.js frontend
+- [x] **Week 7** — Applega CRM writeback + Admin panel + Next.js frontend (poa-admin)
 - [ ] **Week 8** — UAT (100 real cases) + error handling
 - [ ] **Week 9** — Final QA + go-live
 

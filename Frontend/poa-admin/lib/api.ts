@@ -1,0 +1,131 @@
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+function getApiKey(): string {
+  if (typeof window === "undefined") return "";
+  return localStorage.getItem("poa_api_key") ?? "";
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}/api/v1${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": getApiKey(),
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`${res.status} ${res.statusText}: ${text}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+export interface JobRow {
+  id: string;
+  reference_id: string;
+  status: string;
+  county: string;
+  matter_id: string;
+  file_number: string;
+  homeowner_name: string;
+  property_address: string;
+  lien_type: string | null;
+  is_qualifying_lien: boolean | null;
+  has_nfc: boolean;
+  queued_at: string | null;
+  completed_at: string | null;
+}
+
+export interface JobDetail extends JobRow {
+  applega_firm_id: string;
+  account_id: string;
+  attempts: number;
+  last_error: string | null;
+  nfc_path: string | null;
+  started_at: string | null;
+  created_at: string | null;
+}
+
+export interface Lienholder {
+  id: string;
+  lienholder_name: string;
+  lender: string;
+  trustee: string;
+  lien_type: string;
+  loan_amount: number;
+  recording_date: string;
+  instrument_number: string | null;
+  send_letter: boolean;
+  primary: boolean;
+  vestee: boolean;
+  applega_synced: boolean;
+  applega_lienholder_id: string | null;
+}
+
+export interface LienResult {
+  id: string;
+  document_type: string;
+  lien_type: string;
+  grantor: string;
+  grantee: string;
+  lender: string;
+  loan_amount: number;
+  recording_date: string;
+  instrument_number: string | null;
+  confidence: number;
+  model_used: string | null;
+  input_tokens: number;
+  output_tokens: number;
+}
+
+export interface Stats {
+  total: number;
+  completed: number;
+  failed: number;
+  active: number;
+  by_status: Record<string, number>;
+}
+
+export interface Pagination {
+  page: number;
+  per_page: number;
+  total: number;
+  pages: number;
+}
+
+// ── API calls ─────────────────────────────────────────────────────────────────
+
+export const api = {
+  stats: () =>
+    apiFetch<{ success: boolean; data: Stats }>("/admin/stats"),
+
+  jobs: (params: {
+    page?: number;
+    per_page?: number;
+    status?: string;
+    county?: string;
+    search?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params.page)     q.set("page",     String(params.page));
+    if (params.per_page) q.set("per_page", String(params.per_page));
+    if (params.status)   q.set("status",   params.status);
+    if (params.county)   q.set("county",   params.county);
+    if (params.search)   q.set("search",   params.search);
+    return apiFetch<{
+      success: boolean;
+      data: { jobs: JobRow[]; pagination: Pagination };
+    }>(`/admin/jobs?${q}`);
+  },
+
+  jobDetail: (id: string) =>
+    apiFetch<{
+      success: boolean;
+      data: { job: JobDetail; lienholders: Lienholder[]; lien_results: LienResult[] };
+    }>(`/admin/jobs/${id}`),
+
+  nfcUrl: (id: string) => `${BASE}/api/v1/admin/jobs/${id}/nfc`,
+};

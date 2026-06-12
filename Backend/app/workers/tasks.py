@@ -16,7 +16,7 @@ RETRY_DELAY_S = 10800  # 3 hours between retries (per Annie)
 )
 def process_search_job(self, reference_id: str, job_id: str, payload: dict, tenant_id: str):
     """
-    Full pipeline: scrape → OCR → AI → NFC PDF → email + Applega note.
+    Full pipeline: scrape → OCR → AI → NFC PDF → Applega writeback → email.
     Stages added Weeks 2–7. Retries 3x (3 hrs apart) before marking FAILED.
     """
     from app.services.email_service import send_failure_email
@@ -27,6 +27,7 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
     owner_name  = payload.get("owner_name", payload.get("homeowner_name", ""))
     address     = payload.get("property_address", "")
     county      = payload.get("county", "")
+    account_id  = payload.get("account_id", "")
 
     logger.info(
         f"[Worker] Processing | ref={reference_id} | tenant={tenant_id} "
@@ -125,6 +126,7 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
         # ── Week 6: Lien detection + NFC PDF generation ───────────────────
         _update_job_status(job_id, "GENERATING_NFC")
         nfc_pdf_path: str | None = None
+        lien_summary = None
         try:
             from app.services.lien_detector import detect, load_lienholders_for_job
             from app.services.nfc_generator import generate_nfc
@@ -132,7 +134,6 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
             lh_rows = load_lienholders_for_job(job_id, tenant_id)
             lien_summary = detect(lh_rows)
 
-            # Persist detection results to Job record
             _update_job_lien_fields(
                 job_id=job_id,
                 primary_lien_type=lien_summary.primary_lien_type,
@@ -148,19 +149,30 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
                 county=county,
                 lien_summary=lien_summary,
             )
-
-            # Store path in DB (local path for now; S3 key when cloud storage is configured)
             _update_job_nfc_path(job_id, nfc_pdf_path)
 
             logger.info(
                 f"[Worker] NFC generated | ref={reference_id} "
-                f"| qualifying={lien_summary.has_qualifying_lien} | path={nfc_pdf_path}"
+                f"| qualifying={lien_summary.has_qualifying_lien}"
             )
         except Exception as nfc_err:
-            # NFC generation is non-fatal — log and continue to send email
             logger.error(f"[Worker] NFC generation failed | ref={reference_id} | {nfc_err}")
 
-        # ── Week 7: Applega writeback   → status WRITING_BACK    (coming soon)
+        # ── Week 7: Applega CRM writeback ─────────────────────────────────
+        _update_job_status(job_id, "WRITING_BACK")
+        try:
+            _write_back_to_applega(
+                job_id=job_id,
+                tenant_id=tenant_id,
+                matter_id=matter_id,
+                account_id=account_id,
+                lien_summary=lien_summary,
+                nfc_pdf_path=nfc_pdf_path,
+                reference_id=reference_id,
+            )
+        except Exception as wb_err:
+            # Writeback is non-fatal — job still completes, email still sends
+            logger.error(f"[Worker] Applega writeback failed | ref={reference_id} | {wb_err}")
 
         # ── Mark COMPLETED + send completion email ─────────────────────────
         _update_job_status(job_id, "COMPLETED")
@@ -219,10 +231,74 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
             return {"status": "failed", "reference_id": reference_id, "error": str(exc)}
 
 
-# ── Helper functions ──────────────────────────────────────────────────────────
+# ── Pipeline stage helpers ────────────────────────────────────────────────────
+
+def _write_back_to_applega(
+    job_id: str,
+    tenant_id: str,
+    matter_id: str,
+    account_id: str,
+    lien_summary,
+    nfc_pdf_path: str | None,
+    reference_id: str,
+) -> None:
+    """
+    Week 7: Push lienholders to Applega CRM and send document email.
+    Gracefully skips if APPLEGA_BASE_URL is not configured (pending Chris API).
+    """
+    from app.services import applega_client
+    from app.services.email_service import send_applega_document_email
+    from app.core.database import SyncSessionLocal
+    from app.models.lienholder import LienHolder
+    from sqlalchemy import update as sa_update
+
+    # ── 1. Create each lienholder in Applega ──────────────────────────────
+    if lien_summary and lien_summary.all_lienholders:
+        with SyncSessionLocal() as session:
+            for lh in lien_summary.all_lienholders:
+                applega_id = applega_client.create_lienholder(
+                    account_id=account_id,
+                    matter_id=matter_id,
+                    lienholder_name=lh.lienholder_name,
+                    lienholder_address=lh.lienholder_address,
+                    lender=lh.lender,
+                    trustee=lh.trustee,
+                    loan_amount=lh.loan_amount,
+                    recording_date=lh.recording_date,
+                    lien_type=lh.lien_type,
+                    send_letter=lh.send_letter,
+                    primary=lh.primary,
+                    vestee=lh.vestee,
+                )
+                # Mark synced regardless of whether Applega is configured —
+                # if no base URL, we skip silently and don't mark synced.
+                if applega_id:
+                    session.execute(
+                        sa_update(LienHolder)
+                        .where(LienHolder.id == lh.id)
+                        .values(applega_synced=True, applega_lienholder_id=applega_id)
+                    )
+            session.commit()
+
+    # ── 2. Update legal description on Applega account ────────────────────
+    if lien_summary and lien_summary.all_lienholders:
+        primary_lh = next(
+            (lh for lh in lien_summary.all_lienholders if lh.legal_description),
+            None,
+        )
+        if primary_lh and primary_lh.legal_description and account_id:
+            applega_client.update_legal_description(account_id, primary_lh.legal_description)
+
+    # ── 3. Send NFC + documents to Applega via email ──────────────────────
+    if nfc_pdf_path:
+        send_applega_document_email(
+            matter_id=matter_id,
+            pdf_paths=[{"path": nfc_pdf_path, "filename": f"NFC_{reference_id}.pdf"}],
+        )
+        logger.info(f"[Worker] Applega document email sent | ref={reference_id}")
+
 
 def _save_scraper_results(job_id: str, tenant_id: str, result) -> None:
-    """Persist scraped document paths to scraper_results table."""
     try:
         from app.core.database import SyncSessionLocal
         from app.models.scraper_result import ScraperResult as ScraperResultModel
@@ -246,7 +322,6 @@ def _save_scraper_results(job_id: str, tenant_id: str, result) -> None:
 
 
 def _update_job_status(job_id: str, status: str, error: str | None = None) -> None:
-    """Sync DB update inside Celery worker."""
     try:
         from app.core.database import SyncSessionLocal
         from app.models.job import Job, JobStatus
@@ -268,18 +343,12 @@ def _update_job_status(job_id: str, status: str, error: str | None = None) -> No
         logger.error(f"[Worker] DB status update failed | job_id={job_id} | {e}")
 
 
-def _update_job_lien_fields(
-    job_id: str,
-    primary_lien_type: str,
-    is_qualifying: bool,
-) -> None:
-    """Store lien detection results on the Job record."""
+def _update_job_lien_fields(job_id: str, primary_lien_type: str, is_qualifying: bool) -> None:
     try:
         from app.core.database import SyncSessionLocal
         from app.models.job import Job, LienType
         from sqlalchemy import update as sa_update
 
-        # Map string lien type → LienType enum
         type_map = {
             "Purchase Money":        LienType.PURCHASE_MONEY,
             "Owelty of Partition":   LienType.OWELTY_OF_PARTITION,
@@ -301,7 +370,6 @@ def _update_job_lien_fields(
 
 
 def _update_job_nfc_path(job_id: str, nfc_path: str) -> None:
-    """Store the generated NFC PDF path on the Job record."""
     try:
         from app.core.database import SyncSessionLocal
         from app.models.job import Job

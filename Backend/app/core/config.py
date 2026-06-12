@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     poa_title_inbound_email: str = "ykamit.teqmavens@gmail.com"
     applega_document_email: str = "ykamit@teqmavens.com"
 
+    # ── Applega CRM ───────────────────────────────────────────────────────────
+    # Set when Chris delivers the API. Leave empty to skip writeback silently.
+    applega_base_url: str = ""
+    applega_api_key: str = ""
+
     # ── Claude AI ─────────────────────────────────────────────────────────────
     anthropic_api_key: str = ""
     claude_model: str = "claude-sonnet-4-6"
