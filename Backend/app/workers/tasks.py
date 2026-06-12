@@ -58,7 +58,6 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
             docs_found = len(result.documents)
             logger.info(f"[Worker] Scrape done | ref={reference_id} | docs={docs_found}")
 
-            # Save scraped doc paths to DB
             if result.documents:
                 _save_scraper_results(job_id, tenant_id, result)
 
@@ -123,18 +122,70 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
         else:
             logger.info(f"[Worker] No OCR text — skipping AI analysis | ref={reference_id}")
 
-        # ── Week 6: Generate NFC PDF    → status GENERATING_NFC  (coming soon)
+        # ── Week 6: Lien detection + NFC PDF generation ───────────────────
+        _update_job_status(job_id, "GENERATING_NFC")
+        nfc_pdf_path: str | None = None
+        try:
+            from app.services.lien_detector import detect, load_lienholders_for_job
+            from app.services.nfc_generator import generate_nfc
+
+            lh_rows = load_lienholders_for_job(job_id, tenant_id)
+            lien_summary = detect(lh_rows)
+
+            # Persist detection results to Job record
+            _update_job_lien_fields(
+                job_id=job_id,
+                primary_lien_type=lien_summary.primary_lien_type,
+                is_qualifying=lien_summary.has_qualifying_lien,
+            )
+
+            nfc_pdf_path = generate_nfc(
+                reference_id=reference_id,
+                matter_id=matter_id,
+                file_number=file_number,
+                owner_name=owner_name,
+                property_address=address,
+                county=county,
+                lien_summary=lien_summary,
+            )
+
+            # Store path in DB (local path for now; S3 key when cloud storage is configured)
+            _update_job_nfc_path(job_id, nfc_pdf_path)
+
+            logger.info(
+                f"[Worker] NFC generated | ref={reference_id} "
+                f"| qualifying={lien_summary.has_qualifying_lien} | path={nfc_pdf_path}"
+            )
+        except Exception as nfc_err:
+            # NFC generation is non-fatal — log and continue to send email
+            logger.error(f"[Worker] NFC generation failed | ref={reference_id} | {nfc_err}")
+
         # ── Week 7: Applega writeback   → status WRITING_BACK    (coming soon)
 
-        # ── Mark COMPLETED ─────────────────────────────────────────────────
+        # ── Mark COMPLETED + send completion email ─────────────────────────
         _update_job_status(job_id, "COMPLETED")
         logger.info(
             f"[Worker] Completed | ref={reference_id} | lienholders={lienholders_found}"
         )
+
+        if responsible_user_email:
+            from app.services.email_service import send_completion_email
+            send_completion_email(
+                to=responsible_user_email,
+                matter_id=matter_id,
+                file_number=file_number,
+                owner_name=owner_name,
+                property_address=address,
+                county=county,
+                lienholders_found=lienholders_found,
+                nfc_pdf_path=nfc_pdf_path,
+            )
+
         return {
             "status": "completed",
             "reference_id": reference_id,
             "lienholders_found": lienholders_found,
+            "nfc_pdf_path": nfc_pdf_path,
         }
 
     except Exception as exc:
@@ -144,7 +195,6 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
         )
 
         if self.request.retries < MAX_ATTEMPTS - 1:
-            # More retries left — schedule next in 3 hours
             _update_job_status(job_id, "RETRYING", error=str(exc))
             logger.info(f"[Worker] Retrying in {RETRY_DELAY_S // 3600}h | ref={reference_id}")
             raise self.retry(exc=exc, countdown=RETRY_DELAY_S)
@@ -168,6 +218,8 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
 
             return {"status": "failed", "reference_id": reference_id, "error": str(exc)}
 
+
+# ── Helper functions ──────────────────────────────────────────────────────────
 
 def _save_scraper_results(job_id: str, tenant_id: str, result) -> None:
     """Persist scraped document paths to scraper_results table."""
@@ -214,3 +266,51 @@ def _update_job_status(job_id: str, status: str, error: str | None = None) -> No
             session.commit()
     except Exception as e:
         logger.error(f"[Worker] DB status update failed | job_id={job_id} | {e}")
+
+
+def _update_job_lien_fields(
+    job_id: str,
+    primary_lien_type: str,
+    is_qualifying: bool,
+) -> None:
+    """Store lien detection results on the Job record."""
+    try:
+        from app.core.database import SyncSessionLocal
+        from app.models.job import Job, LienType
+        from sqlalchemy import update as sa_update
+
+        # Map string lien type → LienType enum
+        type_map = {
+            "Purchase Money":        LienType.PURCHASE_MONEY,
+            "Owelty of Partition":   LienType.OWELTY_OF_PARTITION,
+            "Renewal and Extension": LienType.RENEWAL_AND_EXTENSION,
+            "Cash Advanced/HELOC":   LienType.CASH_ADVANCED_HELOC,
+        }
+        lien_type_enum = type_map.get(primary_lien_type, LienType.NO_LIEN_FOUND)
+
+        with SyncSessionLocal() as session:
+            session.execute(
+                sa_update(Job).where(Job.id == job_id).values(
+                    lien_type=lien_type_enum,
+                    is_qualifying_lien=is_qualifying,
+                )
+            )
+            session.commit()
+    except Exception as e:
+        logger.error(f"[Worker] Lien field update failed | job_id={job_id} | {e}")
+
+
+def _update_job_nfc_path(job_id: str, nfc_path: str) -> None:
+    """Store the generated NFC PDF path on the Job record."""
+    try:
+        from app.core.database import SyncSessionLocal
+        from app.models.job import Job
+        from sqlalchemy import update as sa_update
+
+        with SyncSessionLocal() as session:
+            session.execute(
+                sa_update(Job).where(Job.id == job_id).values(nfc_s3_path=nfc_path)
+            )
+            session.commit()
+    except Exception as e:
+        logger.error(f"[Worker] NFC path update failed | job_id={job_id} | {e}")

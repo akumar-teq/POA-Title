@@ -191,7 +191,7 @@ Copy `Backend/.env.example` to `Backend/.env` and configure:
 - [x] **Week 3** — County scrapers Batch 2 (Ellis, Guadalupe, Harris, Kendall, Medina, Nueces)
 - [x] **Week 4** — All 18 counties complete + OCR pipeline (PyMuPDF + Tesseract fallback)
 - [x] **Week 5** — Claude AI integration (lien extraction + LienResult/LienHolder DB models)
-- [ ] **Week 6** — Lien detection engine + NFC PDF generator
+- [x] **Week 6** — Lien detection engine + NFC PDF generator (reportlab)
 - [ ] **Week 7** — Applega CRM writeback + Admin panel + Next.js frontend
 - [ ] **Week 8** — UAT (100 real cases) + error handling
 - [ ] **Week 9** — Final QA + go-live

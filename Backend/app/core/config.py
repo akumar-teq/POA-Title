@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     claude_max_tokens: int = 4096
     claude_ocr_char_limit: int = 60000
 
+    # ── NFC PDF output ────────────────────────────────────────────────────────
+    nfc_output_dir: str = "nfc_pdfs"
+
     # ── Logging ───────────────────────────────────────────────────────────────
     log_level: str = "INFO"
     log_dir: str = "logs"
