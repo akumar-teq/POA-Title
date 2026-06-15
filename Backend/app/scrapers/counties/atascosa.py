@@ -1,6 +1,6 @@
 """
-Atascosa County scraper — https://atascosa.tx.publicsearch.us
-Tyler Technologies PublicSearch portal.
+Atascosa County scraper — https://esearch.atascosacountytax.com/
+Atascosa County Tax Property Search portal.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from app.scrapers.storage import upload_document
 class AtascosaScraper(BaseScraper):
 
     county_name = "Atascosa"
-    base_url    = "https://atascosa.tx.publicsearch.us"
+    base_url    = "https://esearch.atascosacountytax.com/"
 
     async def search_and_download(
         self,
@@ -29,23 +29,16 @@ class AtascosaScraper(BaseScraper):
         await page.goto(self.base_url, timeout=self.timeout_ms)
         await self._human_delay()
 
-        try:
-            await page.fill('input[placeholder*="Name"], #grantor', owner_name)
-        except Exception:
-            await page.locator('input[type="text"]').first.fill(owner_name)
-
-        await self._human_delay()
-
-        try:
-            await page.click('button[type="submit"], button:has-text("Search")', timeout=5000)
-        except Exception:
-            await page.keyboard.press("Enter")
+        # New portal: #OwnerName input + onclick="Search()" button
+        await page.fill('#OwnerName', owner_name)
+        await self._human_delay(500, 1000)
+        await page.click('button[onclick*="Search"]', timeout=self.timeout_ms)
 
         await page.wait_for_load_state("networkidle", timeout=self.timeout_ms)
         await self._human_delay()
 
         page_text = await page.inner_text("body")
-        if any(x in page_text.lower() for x in ["no results", "no records", "0 results"]):
+        if any(x in page_text.lower() for x in ["no results", "no records", "0 results", "no properties found"]):
             return ScraperResult(
                 county=self.county_name,
                 reference_id=reference_id,
