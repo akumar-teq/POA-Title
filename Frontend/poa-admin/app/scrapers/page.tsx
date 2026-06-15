@@ -3,12 +3,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { api, ScraperInfo, ScraperTestResult } from "@/lib/api";
 
-const BATCH_COLORS: Record<string, string> = {
-  "Week 2": "bg-blue-100 text-blue-700",
-  "Week 3": "bg-purple-100 text-purple-700",
-  "Week 4": "bg-indigo-100 text-indigo-700",
-};
-
 type TestState = "idle" | "testing" | "ok" | "fail";
 
 interface TestEntry {
@@ -127,7 +121,6 @@ export default function ScrapersPage() {
               <thead className="bg-gray-50 text-xs text-gray-500 uppercase tracking-wide">
                 <tr>
                   <th className="text-left px-5 py-3">County</th>
-                  <th className="text-left px-5 py-3">Batch</th>
                   <th className="text-left px-5 py-3">Portal URL</th>
                   <th className="text-right px-5 py-3">Total Jobs</th>
                   <th className="text-right px-5 py-3">Completed</th>
@@ -144,13 +137,6 @@ export default function ScrapersPage() {
                     <tr key={s.county_key} className="hover:bg-gray-50">
                       {/* County */}
                       <td className="px-5 py-3 font-semibold text-gray-800">{s.county}</td>
-
-                      {/* Batch */}
-                      <td className="px-5 py-3">
-                        <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${BATCH_COLORS[s.batch] ?? "bg-gray-100 text-gray-600"}`}>
-                          {s.batch}
-                        </span>
-                      </td>
 
                       {/* Portal URL */}
                       <td className="px-5 py-3">
