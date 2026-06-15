@@ -5,10 +5,12 @@ Powers the Next.js admin dashboard. All routes are tenant-scoped via x-api-key.
 from __future__ import annotations
 
 import os
+import time
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_
+import httpx
 
 from app.core.database import get_db
 from app.core.tenant import get_current_tenant, TenantContext
@@ -162,6 +164,106 @@ async def download_nfc(
         media_type="application/pdf",
         filename=filename,
     )
+
+
+# ── Scraper endpoints ─────────────────────────────────────────────────────────
+
+_BATCH_MAP = {
+    "atascosa": "Week 2", "bexar": "Week 2", "brewster": "Week 2",
+    "collin":   "Week 2", "comal": "Week 2", "dallas":   "Week 2",
+    "ellis":     "Week 3", "guadalupe": "Week 3", "harris":  "Week 3",
+    "kendall":   "Week 3", "medina":    "Week 3", "nueces":  "Week 3",
+    "san patricio": "Week 4", "tarrant":    "Week 4", "travis":     "Week 4",
+    "webb":         "Week 4", "williamson": "Week 4", "hays":       "Week 4",
+}
+
+
+@router.get("/scrapers")
+async def list_scrapers(
+    tenant: TenantContext = Depends(get_current_tenant),
+    db: AsyncSession      = Depends(get_db),
+):
+    """List all 18 registered county scrapers with per-county job statistics."""
+    from app.scrapers.registry import REGISTRY
+
+    # Per-county job counts from DB
+    rows = await db.execute(
+        select(Job.county, Job.status, func.count(Job.id).label("cnt"),
+               func.max(Job.created_at).label("last_run"))
+        .where(Job.tenant_id == tenant.id)
+        .group_by(Job.county, Job.status)
+    )
+    county_stats: dict[str, dict] = {}
+    for r in rows:
+        key = r.county.lower()
+        if key not in county_stats:
+            county_stats[key] = {"total": 0, "completed": 0, "failed": 0, "last_run_at": None}
+        county_stats[key]["total"] += r.cnt
+        if r.status.value == "COMPLETED":
+            county_stats[key]["completed"] = r.cnt
+        if r.status.value == "FAILED":
+            county_stats[key]["failed"] = r.cnt
+        if r.last_run and (county_stats[key]["last_run_at"] is None or r.last_run > county_stats[key]["last_run_at"]):
+            county_stats[key]["last_run_at"] = r.last_run
+
+    scrapers = []
+    for key, cls in sorted(REGISTRY.items()):
+        s = county_stats.get(key, {"total": 0, "completed": 0, "failed": 0, "last_run_at": None})
+        scrapers.append({
+            "county_key":     key,
+            "county":         cls.county_name,
+            "base_url":       cls.base_url,
+            "batch":          _BATCH_MAP.get(key, "Week 2"),
+            "total_jobs":     s["total"],
+            "completed_jobs": s["completed"],
+            "failed_jobs":    s["failed"],
+            "last_run_at":    s["last_run_at"].isoformat() if s["last_run_at"] else None,
+        })
+
+    return {"success": True, "data": {"scrapers": scrapers, "total": len(scrapers)}}
+
+
+@router.get("/scrapers/{county_key}/test")
+async def test_scraper_portal(
+    county_key: str,
+    tenant: TenantContext = Depends(get_current_tenant),
+):
+    """Ping the county public records portal to verify it is reachable."""
+    from app.scrapers.registry import REGISTRY
+
+    cls = REGISTRY.get(county_key.lower())
+    if not cls:
+        raise HTTPException(status_code=404, detail=f"No scraper registered for '{county_key}'")
+
+    t0 = time.time()
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+            resp = await client.head(cls.base_url)
+        ms = int((time.time() - t0) * 1000)
+        return {
+            "success": True,
+            "data": {
+                "county":      cls.county_name,
+                "base_url":    cls.base_url,
+                "reachable":   resp.status_code < 500,
+                "status_code": resp.status_code,
+                "response_ms": ms,
+                "error":       None,
+            },
+        }
+    except Exception as exc:
+        ms = int((time.time() - t0) * 1000)
+        return {
+            "success": True,
+            "data": {
+                "county":      cls.county_name,
+                "base_url":    cls.base_url,
+                "reachable":   False,
+                "status_code": None,
+                "response_ms": ms,
+                "error":       str(exc),
+            },
+        }
 
 
 # ── Private helpers ───────────────────────────────────────────────────────────

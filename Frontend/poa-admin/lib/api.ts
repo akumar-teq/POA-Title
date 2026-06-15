@@ -120,6 +120,26 @@ export interface BillingSummary {
   total_usd: number;
 }
 
+export interface ScraperInfo {
+  county_key: string;
+  county: string;
+  base_url: string;
+  batch: string;
+  total_jobs: number;
+  completed_jobs: number;
+  failed_jobs: number;
+  last_run_at: string | null;
+}
+
+export interface ScraperTestResult {
+  county: string;
+  base_url: string;
+  reachable: boolean;
+  status_code: number | null;
+  response_ms: number;
+  error: string | null;
+}
+
 export interface AuditLogEntry {
   id: string;
   job_id: string | null;
@@ -180,6 +200,12 @@ export const api = {
       };
     }>(`/cms/billing?${q}`);
   },
+
+  scrapers: () =>
+    apiFetch<{ success: boolean; data: { scrapers: ScraperInfo[]; total: number } }>("/admin/scrapers"),
+
+  testScraper: (countyKey: string) =>
+    apiFetch<{ success: boolean; data: ScraperTestResult }>(`/admin/scrapers/${countyKey}/test`),
 
   auditLogs: (params: { event?: string; level?: string; job_id?: string; page?: number; per_page?: number }) => {
     const q = new URLSearchParams();
