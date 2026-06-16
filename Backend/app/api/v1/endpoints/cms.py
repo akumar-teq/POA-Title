@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_
 
 from app.core.database import get_db
-from app.core.tenant import get_current_tenant, TenantContext
+from app.core.tenant import TenantContext
+from app.api.v1.endpoints.auth import get_current_admin
 from app.models.billing import BillingRecord
 from app.models.audit_log import AuditLog
 from app.models.job import Job, JobStatus
@@ -21,7 +22,7 @@ router = APIRouter()
 
 @router.get("/tenant")
 async def get_tenant_info(
-    tenant: TenantContext = Depends(get_current_tenant),
+    tenant: TenantContext = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Current tenant profile + config (billing rate, allowed counties)."""
@@ -57,7 +58,7 @@ async def get_billing(
     month: int | None      = Query(None),
     page: int              = Query(1, ge=1),
     per_page: int          = Query(25, ge=1, le=100),
-    tenant: TenantContext  = Depends(get_current_tenant),
+    tenant: TenantContext  = Depends(get_current_admin),
     db: AsyncSession       = Depends(get_db),
 ):
     """Billing records with monthly totals."""
@@ -142,7 +143,7 @@ async def get_audit_logs(
     job_id: str | None    = Query(None),
     page: int             = Query(1, ge=1),
     per_page: int         = Query(50, ge=1, le=200),
-    tenant: TenantContext = Depends(get_current_tenant),
+    tenant: TenantContext = Depends(get_current_admin),
     db: AsyncSession      = Depends(get_db),
 ):
     """Paginated audit log viewer with event/level/job filters."""
@@ -185,7 +186,7 @@ async def get_audit_logs(
 
 @router.get("/pipeline-health")
 async def get_pipeline_health(
-    tenant: TenantContext = Depends(get_current_tenant),
+    tenant: TenantContext = Depends(get_current_admin),
     db: AsyncSession      = Depends(get_db),
 ):
     """Pipeline health: job counts by status, error rate, avg completion time."""

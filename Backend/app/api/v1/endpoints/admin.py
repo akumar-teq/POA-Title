@@ -13,7 +13,8 @@ from sqlalchemy import select, func, and_
 import httpx
 
 from app.core.database import get_db
-from app.core.tenant import get_current_tenant, TenantContext
+from app.core.tenant import TenantContext
+from app.api.v1.endpoints.auth import get_current_admin
 from app.models.job import Job, JobStatus
 from app.models.lienholder import LienHolder
 from app.models.lien_result import LienResult
@@ -23,7 +24,7 @@ router = APIRouter()
 
 @router.get("/stats")
 async def get_stats(
-    tenant: TenantContext = Depends(get_current_tenant),
+    tenant: TenantContext = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Dashboard summary counts — total jobs broken down by status."""
@@ -58,7 +59,7 @@ async def list_jobs(
     status: str | None = Query(None),
     county: str | None = Query(None),
     search: str | None = Query(None, description="Search by owner name, matter ID, or file number"),
-    tenant: TenantContext = Depends(get_current_tenant),
+    tenant: TenantContext = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Paginated job list with optional filters for the dashboard table."""
@@ -113,7 +114,7 @@ async def list_jobs(
 @router.get("/jobs/{job_id}")
 async def get_job_detail(
     job_id: str,
-    tenant: TenantContext = Depends(get_current_tenant),
+    tenant: TenantContext = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Full job detail — includes lienholders and lien_results."""
@@ -146,7 +147,7 @@ async def get_job_detail(
 @router.get("/jobs/{job_id}/nfc")
 async def download_nfc(
     job_id: str,
-    tenant: TenantContext = Depends(get_current_tenant),
+    tenant: TenantContext = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Stream the NFC PDF for download."""
@@ -180,7 +181,7 @@ _BATCH_MAP = {
 
 @router.get("/scrapers")
 async def list_scrapers(
-    tenant: TenantContext = Depends(get_current_tenant),
+    tenant: TenantContext = Depends(get_current_admin),
     db: AsyncSession      = Depends(get_db),
 ):
     """List all 18 registered county scrapers with per-county job statistics."""
@@ -226,7 +227,7 @@ async def list_scrapers(
 @router.get("/scrapers/{county_key}/test")
 async def test_scraper_portal(
     county_key: str,
-    tenant: TenantContext = Depends(get_current_tenant),
+    tenant: TenantContext = Depends(get_current_admin),
 ):
     """Ping the county public records portal to verify it is reachable."""
     from app.scrapers.registry import REGISTRY

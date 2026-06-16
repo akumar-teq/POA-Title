@@ -1,19 +1,22 @@
+import { getToken, clearAuth, type AuthUser } from "@/lib/auth";
+
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-function getApiKey(): string {
-  if (typeof window === "undefined") return "";
-  return localStorage.getItem("poa_api_key") ?? "";
-}
-
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getToken();
   const res = await fetch(`${BASE}/api/v1${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
-      "x-api-key": getApiKey(),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   });
+  if (res.status === 401) {
+    clearAuth();
+    if (typeof window !== "undefined") window.location.href = "/login";
+    throw new Error("Session expired. Please log in again.");
+  }
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`${res.status} ${res.statusText}: ${text}`);
@@ -154,6 +157,28 @@ export interface AuditLogEntry {
 // ── API calls ─────────────────────────────────────────────────────────────────
 
 export const api = {
+  login: async (email: string, password: string) => {
+    const form = new URLSearchParams();
+    form.set("username", email);
+    form.set("password", password);
+    const res = await fetch(`${BASE}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({})) as { detail?: string };
+      throw new Error(data.detail ?? `Login failed (${res.status})`);
+    }
+    return res.json() as Promise<{
+      success: boolean;
+      data: { access_token: string; token_type: string; user: AuthUser };
+    }>;
+  },
+
+  me: () =>
+    apiFetch<{ success: boolean; data: AuthUser & { last_login_at: string | null } }>("/auth/me"),
+
   stats: () =>
     apiFetch<{ success: boolean; data: Stats }>("/admin/stats"),
 
