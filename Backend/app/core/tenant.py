@@ -40,7 +40,7 @@ class TenantMiddleware(BaseHTTPMiddleware):
         if request.method == "OPTIONS":
             return await call_next(request)
 
-        if request.url.path in _PUBLIC_PATHS or request.url.path.startswith("/api/docs"):
+        if request.url.path in _PUBLIC_PATHS or request.url.path.startswith("/api/docs") or request.url.path.startswith("/api/v1/auth"):
             return await call_next(request)
 
         api_key = request.headers.get(settings.api_key_header) or request.headers.get("x-api-key")
