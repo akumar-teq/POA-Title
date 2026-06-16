@@ -1,6 +1,6 @@
 """
-Harris County scraper — https://harris.tx.publicsearch.us
-Highest volume county (Houston metro). Tyler Technologies PublicSearch portal.
+Harris County scraper — https://search.hcad.org/
+Harris County Appraisal District portal. Verified reachable (403 on curl, works in browser).
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from app.scrapers.storage import upload_document
 class HarrisScraper(BaseScraper):
 
     county_name = "Harris"
-    base_url    = "https://harris.tx.publicsearch.us"
+    base_url    = "https://search.hcad.org/"
 
     async def search_and_download(
         self,
