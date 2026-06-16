@@ -57,7 +57,7 @@ async def get_current_admin(
 
     return TenantContext(
         id=tenant.id,
-        firm_id=tenant.applega_firm_id,
+        firm_id=tenant.firm_id,
         name=tenant.name,
         plan=tenant.plan,
         is_active=tenant.is_active,
