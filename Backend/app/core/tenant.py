@@ -13,8 +13,8 @@ from loguru import logger
 
 settings = get_settings()
 
-# Endpoints that do NOT require tenant resolution
-_PUBLIC_PATHS = {"/api/v1/health", "/api/docs", "/api/redoc", "/api/openapi.json"}
+# Only these prefixes require an x-api-key (machine-to-machine from Applega CRM)
+_API_KEY_REQUIRED_PREFIXES = ("/api/v1/webhook", "/api/v1/email")
 
 TENANT_CACHE_TTL = 300  # 5 minutes
 
@@ -40,7 +40,8 @@ class TenantMiddleware(BaseHTTPMiddleware):
         if request.method == "OPTIONS":
             return await call_next(request)
 
-        if request.url.path in _PUBLIC_PATHS or request.url.path.startswith("/api/docs") or request.url.path.startswith("/api/v1/auth"):
+        # Only webhook/email routes need an x-api-key; everything else (JWT admin, health, docs) passes through
+        if not request.url.path.startswith(_API_KEY_REQUIRED_PREFIXES):
             return await call_next(request)
 
         api_key = request.headers.get(settings.api_key_header) or request.headers.get("x-api-key")
