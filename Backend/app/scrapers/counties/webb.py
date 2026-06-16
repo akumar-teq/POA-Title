@@ -1,6 +1,6 @@
 """
-Webb County scraper — https://webb.tx.publicsearch.us
-Tyler Technologies PublicSearch portal. (Laredo area)
+Webb County scraper — https://www.webbcad.org/property-search
+Webb CAD portal. Verified live: HTTP 200. (Laredo area)
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from app.scrapers.storage import upload_document
 class WebbScraper(BaseScraper):
 
     county_name = "Webb"
-    base_url    = "https://webb.tx.publicsearch.us"
+    base_url    = "https://www.webbcad.org/property-search"
 
     async def search_and_download(
         self,
