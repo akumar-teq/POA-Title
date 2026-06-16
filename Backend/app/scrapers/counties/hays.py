@@ -1,6 +1,6 @@
 """
-Hays County scraper — https://hays.tx.publicsearch.us
-Tyler Technologies PublicSearch portal. (San Marcos / Kyle / Buda area)
+Hays County scraper — https://esearch.hayscad.com/
+Hays CAD portal. Verified live: HTTP 200. (San Marcos / Kyle / Buda area)
 18th county completing full Texas coverage.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ from app.scrapers.storage import upload_document
 class HaysScraper(BaseScraper):
 
     county_name = "Hays"
-    base_url    = "https://hays.tx.publicsearch.us"
+    base_url    = "https://esearch.hayscad.com/"
 
     async def search_and_download(
         self,

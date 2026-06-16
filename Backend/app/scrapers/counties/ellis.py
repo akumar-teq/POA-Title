@@ -1,6 +1,6 @@
 """
-Ellis County scraper — https://ellis.tx.publicsearch.us
-Tyler Technologies PublicSearch portal.
+Ellis County scraper — https://www.elliscad.com/property-search
+Ellis CAD portal. Verified live: HTTP 200.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from app.scrapers.storage import upload_document
 class EllisScraper(BaseScraper):
 
     county_name = "Ellis"
-    base_url    = "https://ellis.tx.publicsearch.us"
+    base_url    = "https://www.elliscad.com/property-search"
 
     async def search_and_download(
         self,

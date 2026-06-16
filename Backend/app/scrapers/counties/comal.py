@@ -1,6 +1,6 @@
 """
-Comal County scraper — https://comal.tx.publicsearch.us
-Tyler Technologies PublicSearch portal.
+Comal County scraper — https://esearch.comalad.org/
+Comal Appraisal District portal. Verified live: HTTP 200.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from app.scrapers.storage import upload_document
 class ComalScraper(BaseScraper):
 
     county_name = "Comal"
-    base_url    = "https://comal.tx.publicsearch.us"
+    base_url    = "https://esearch.comalad.org/"
 
     async def search_and_download(
         self,
