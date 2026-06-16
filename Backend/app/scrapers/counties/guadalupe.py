@@ -1,6 +1,6 @@
 """
-Guadalupe County scraper — https://guadalupe.tx.publicsearch.us
-Tyler Technologies PublicSearch portal.
+Guadalupe County scraper — https://esearch.guadalupead.org/
+Guadalupe Appraisal District portal. Verified live: HTTP 200.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from app.scrapers.storage import upload_document
 class GuadalupeScraper(BaseScraper):
 
     county_name = "Guadalupe"
-    base_url    = "https://guadalupe.tx.publicsearch.us"
+    base_url    = "https://esearch.guadalupead.org/"
 
     async def search_and_download(
         self,
