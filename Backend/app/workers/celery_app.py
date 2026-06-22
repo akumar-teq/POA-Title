@@ -21,7 +21,4 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_max_retries=settings.queue_max_retries,
     task_default_retry_delay=settings.queue_retry_backoff,
-    task_routes={
-        "app.workers.tasks.process_search_job": {"queue": "search"},
-    },
 )
