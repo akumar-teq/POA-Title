@@ -168,7 +168,16 @@ def generate_nfc(
     lien_summary: LienSummary,
     search_from_date: str = "",
     search_to_date: str = "",
+    source_of_title: dict | None = None,
+    tax_info: dict | None = None,
+    ucc_search_result: str = "",
 ) -> str:
+    """
+    source_of_title keys: grantor, grantee, recording_number, dated, filed
+    tax_info keys: tax_account_number, paid_through_year, past_due_balance,
+                   lot_size, exemptions, within_city_limits,
+                   appraised_land, appraised_improvements, appraised_total
+    """
     """
     Generate the NFC PDF and return its absolute file path.
 
@@ -257,6 +266,42 @@ def generate_nfc(
         ("Search Period",     f"{search_from}  through  {search_to}"),
     ], st))
 
+    # ── Purported owner / source of title ──────────────────────────────────────
+    if source_of_title:
+        story.append(Paragraph("PURPORTED OWNER / SOURCE OF TITLE", st["section"]))
+        story.append(_info_table([
+            ("Purported Owner",  owner_name),
+            ("Instrument",       source_of_title.get("instrument", "Warranty Deed")),
+            ("Grantor",          source_of_title.get("grantor")),
+            ("Grantee",          source_of_title.get("grantee")),
+            ("Recording No.",    source_of_title.get("recording_number")),
+            ("Dated",            source_of_title.get("dated")),
+            ("Filed",            source_of_title.get("filed")),
+        ], st))
+
+    # ── Tax information ──────────────────────────────────────────────────────
+    if tax_info:
+        story.append(Paragraph("TAX INFORMATION", st["section"]))
+        past_due = tax_info.get("past_due_balance")
+        past_due_str = f"${past_due:,.2f}" if isinstance(past_due, (int, float)) else (past_due or "Current — not delinquent")
+        land  = tax_info.get("appraised_land")
+        impr  = tax_info.get("appraised_improvements")
+        total = tax_info.get("appraised_total")
+        appraised_str = (
+            f"Land: ${land:,.2f}  /  Improvements: ${impr:,.2f}  /  Total: ${total:,.2f}"
+            if all(isinstance(v, (int, float)) for v in (land, impr, total))
+            else "—"
+        )
+        story.append(_info_table([
+            ("Tax Account Number",   tax_info.get("tax_account_number")),
+            ("Taxes Paid Through",   str(tax_info.get("paid_through_year", "—"))),
+            ("Taxes Past Due",       past_due_str),
+            ("Lot Size",             tax_info.get("lot_size", "n/a")),
+            ("Exemptions",           tax_info.get("exemptions", "None")),
+            ("Within City Limits",   tax_info.get("within_city_limits", "—")),
+            ("County Appraised Value", appraised_str),
+        ], st))
+
     # ── Findings ───────────────────────────────────────────────────────────────
     story.append(Paragraph("SEARCH FINDINGS", st["section"]))
 
@@ -279,6 +324,46 @@ def generate_nfc(
             f"property during the search period.",
             st["cert"],
         ))
+
+    # ── Reporters' remarks ──────────────────────────────────────────────────────
+    story.append(Spacer(1, 0.2 * inch))
+    story.append(HRFlowable(width="100%", thickness=0.5, color=GREY))
+    story.append(Paragraph("REPORTERS' REMARKS", st["section"]))
+    story.append(Paragraph(
+        f"A search for any UCC filings of record for the subject property reveals the "
+        f"following: <b>{ucc_search_result or 'none'}</b>.",
+        st["cert"],
+    ))
+    story.append(Paragraph(
+        "The above Property Report is a correct showing of the most recent deed transactions, "
+        "purported owners, and valid, attachable lienholders (if any) of the above-cited "
+        "property according to a partial name search of the deed records of the county cited "
+        "herein above; this search is a search of those real property records for "
+        "“constructive notice” purposes only; for purposes of this search, liens that show "
+        "to have been “renewed and extended” by subsequent transactions are considered "
+        "released, without the necessity of a release being filed, as the lien is being "
+        "replaced by the subsequent transaction; no liability is assumed for any renewal and "
+        "extension instrument that is incorrect; this search is not a search of any records "
+        "that would be considered “actual notice”; no warranties are made or implied as to "
+        "chain of title or validity of chain of title; this Property Report is not an abstract "
+        "of title, nor is this report insured under the regulations of the State Board of "
+        "Insurance, nor has any title examination or opinion been conducted and no warranty is "
+        "made or implied; the name search is based on the information provided; no liability "
+        "is assumed for any names which were not provided by the beneficiary of this report or "
+        "which do not appear as a matter of course in the chain of title; this report is "
+        "provided in reference to the property description only, no warranties or guarantees "
+        "are made as to the accuracy of the street address; except as cited herein above, there "
+        "are no other Federal or State Tax Liens or Abstracts of Judgments filed of record; "
+        "unless otherwise cited, no search of the ad valorem taxes has been conducted and no "
+        "financial responsibility is assumed for tax-related information; taxes are current "
+        "and are not delinquent until January of the following year, taxes may be due however "
+        "are considered current until they become delinquent; this report does not inure to "
+        "the benefit of any third parties and is for the exclusive use of the beneficiary cited "
+        "herein above; the information provided regarding lot size or parcel size is retrieved "
+        "from public records and no liability is assumed for the accuracy thereof; unless "
+        "cited otherwise, no bankruptcy records have been searched.",
+        st["cert"],
+    ))
 
     # ── Certification paragraph ────────────────────────────────────────────────
     story.append(Spacer(1, 0.2 * inch))
