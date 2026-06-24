@@ -16,6 +16,11 @@ class BexarScraper(BaseScraper):
     county_name = "Bexar"
     base_url    = "https://bexar.tx.publicsearch.us"
 
+    @staticmethod
+    def _street_address(property_address: str) -> str:
+        """Street number + name only, e.g. '11411 Anaqua Springs' from the full address."""
+        return property_address.split(",")[0].strip().upper()
+
     async def search_and_download(
         self,
         page: Page,
@@ -25,12 +30,18 @@ class BexarScraper(BaseScraper):
     ) -> ScraperResult:
 
         documents: list[ScrapedDocument] = []
+        street_address = self._street_address(property_address)
 
         await page.goto(self.base_url, timeout=self.timeout_ms)
         await self._human_delay()
 
-        # ── Enter grantor/grantee name in the unified quick-search box ────
-        await page.fill('input[placeholder*="Search for grantor"]', owner_name)
+        # ── Enter property address in the unified quick-search box ───────
+        # NOTE: this portal does loose/partial matching on the search term —
+        # a house-number-only or short search can pull in unrelated nearby
+        # properties (e.g. same house number on a different street in the
+        # same subdivision). Rows are filtered below against the exact
+        # street address before being accepted.
+        await page.fill('input[placeholder*="Search for grantor"]', street_address)
         await self._human_delay()
 
         # ── Submit search ─────────────────────────────────────────────────
@@ -57,9 +68,25 @@ class BexarScraper(BaseScraper):
             )
 
         count = await rows.count()
-        logger.info(f"[Bexar] Found {count} records | ref={reference_id}")
+        logger.info(f"[Bexar] Found {count} raw rows | ref={reference_id}")
 
-        for i in range(min(count, 10)):
+        # ── Filter out unrelated properties ───────────────────────────────
+        # This portal does loose/partial matching on the search term, so a
+        # search can pull in a different street that happens to share the
+        # same house number within the same subdivision. Only keep rows
+        # whose address column matches the subject street address exactly.
+        matched_indices: list[int] = []
+        for i in range(count):
+            row_text = await rows.nth(i).inner_text()
+            if street_address in row_text.upper():
+                matched_indices.append(i)
+
+        logger.info(
+            f"[Bexar] {len(matched_indices)}/{count} rows matched address "
+            f"'{street_address}' | ref={reference_id}"
+        )
+
+        for i in matched_indices[:10]:
             try:
                 row = rows.nth(i)
                 row_text = await row.inner_text()
