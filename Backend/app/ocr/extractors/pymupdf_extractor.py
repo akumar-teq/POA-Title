@@ -26,8 +26,9 @@ def extract(pdf_path: str) -> str:
     try:
         doc = fitz.open(pdf_path)
         pages_text: list[str] = []
+        page_count = len(doc)
 
-        for page_num in range(len(doc)):
+        for page_num in range(page_count):
             page = doc[page_num]
             text = page.get_text("text")
             if text.strip():
@@ -37,7 +38,7 @@ def extract(pdf_path: str) -> str:
         full_text = "\n".join(pages_text).strip()
 
         logger.debug(
-            f"[PyMuPDF] Extracted {len(full_text)} chars from {len(doc)} pages | {pdf_path}"
+            f"[PyMuPDF] Extracted {len(full_text)} chars from {page_count} pages | {pdf_path}"
         )
         return full_text
 
