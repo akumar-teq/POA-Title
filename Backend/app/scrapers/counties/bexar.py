@@ -29,34 +29,21 @@ class BexarScraper(BaseScraper):
         await page.goto(self.base_url, timeout=self.timeout_ms)
         await self._human_delay()
 
-        # ── Select "Official Public Records" search type ──────────────────
-        try:
-            await page.click("text=Official Public Records", timeout=5000)
-            await self._human_delay()
-        except Exception:
-            pass
-
-        # ── Enter grantor name ────────────────────────────────────────────
-        try:
-            await page.fill('input[placeholder*="Name"], input[name*="name"], #grantor', owner_name)
-        except Exception:
-            await page.fill('input[type="text"]:first-of-type', owner_name)
-
+        # ── Enter grantor/grantee name in the unified quick-search box ────
+        await page.fill('input[placeholder*="Search for grantor"]', owner_name)
         await self._human_delay()
-
-        # ── Filter: Deed of Trust + Warranty Deed only ────────────────────
-        for doc_type_label in ["Deed of Trust", "Warranty Deed"]:
-            try:
-                checkbox = page.locator(f'label:has-text("{doc_type_label}") input')
-                if await checkbox.count() > 0:
-                    await checkbox.first.check()
-            except Exception:
-                pass
 
         # ── Submit search ─────────────────────────────────────────────────
         await page.keyboard.press("Enter")
         await page.wait_for_load_state("networkidle", timeout=self.timeout_ms)
-        await self._human_delay()
+
+        # ── Wait for the results table to actually render (client-side JS  ─
+        # renders rows *after* network settles, so networkidle alone races) ─
+        rows = page.locator("table tbody tr, .result-row, [data-testid='result-row']")
+        try:
+            await rows.first.wait_for(state="attached", timeout=15_000)
+        except Exception:
+            pass  # may genuinely have no results — fall through to the check below
 
         # ── Check for no results ──────────────────────────────────────────
         page_text = await page.inner_text("body")
@@ -69,8 +56,6 @@ class BexarScraper(BaseScraper):
                 no_records_found=True,
             )
 
-        # ── Download each result ──────────────────────────────────────────
-        rows = page.locator("table tbody tr, .result-row, [data-testid='result-row']")
         count = await rows.count()
         logger.info(f"[Bexar] Found {count} records | ref={reference_id}")
 
