@@ -136,7 +136,7 @@ export default function Dashboard() {
                     <td className="px-4 py-3 font-mono text-xs text-slate-600">{job.reference_id}</td>
                     <td className="px-4 py-3">
                       <Link href={`/jobs/${job.id}`} className="text-[#1a3c5e] hover:underline font-medium">
-                        {job.matter_id}
+                        {job.file_number}
                       </Link>
                     </td>
                     <td className="px-4 py-3 max-w-[160px] truncate">{job.homeowner_name}</td>

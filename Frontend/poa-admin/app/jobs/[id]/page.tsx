@@ -79,7 +79,7 @@ export default function JobDetailPage() {
       {/* Header */}
       <div className="flex items-start justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-slate-800">{job.matter_id}</h1>
+          <h1 className="text-2xl font-bold text-slate-800">{job.file_number}</h1>
           <p className="text-sm text-slate-500 font-mono mt-1">{job.reference_id}</p>
         </div>
         <div className="flex items-center gap-3">
@@ -102,7 +102,7 @@ export default function JobDetailPage() {
           <InfoRow label="Owner"    value={job.homeowner_name} />
           <InfoRow label="Address"  value={job.property_address} />
           <InfoRow label="County"   value={`${job.county} County, TX`} />
-          <InfoRow label="File #"   value={job.file_number} />
+          <InfoRow label="Firm File #" value={job.matter_id} />
           <InfoRow label="Account"  value={job.account_id} />
         </div>
 

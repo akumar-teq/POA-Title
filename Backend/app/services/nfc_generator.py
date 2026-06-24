@@ -258,8 +258,8 @@ def generate_nfc(
     # ── Property details ───────────────────────────────────────────────────────
     story.append(Paragraph("PROPERTY INFORMATION", st["section"]))
     story.append(_info_table([
-        ("Matter ID",         matter_id),
-        ("File Number",       file_number),
+        ("Matter ID",         file_number),
+        ("Firm File Number",  matter_id),
         ("Owner / Grantor",   owner_name),
         ("Property Address",  property_address),
         ("County",            f"{county} County, Texas"),

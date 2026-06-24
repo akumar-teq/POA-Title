@@ -19,7 +19,13 @@ settings = get_settings()
 
 
 def _build_message(to: str, subject: str, html: str) -> MIMEMultipart:
-    msg = MIMEMultipart("alternative")
+    # "mixed" (not "alternative") — alternative means "different versions of
+    # the same content, render only one," which causes strict clients like
+    # Thunderbird to hide PDF attachments entirely, treating them as unused
+    # alternate body renderings instead of downloadable files. Gmail's web
+    # client is lenient about this and shows them anyway, which masked the
+    # bug until tested elsewhere.
+    msg = MIMEMultipart("mixed")
     msg["Subject"] = subject
     msg["From"]    = f"{settings.smtp_from_name} <{settings.smtp_email}>"
     msg["To"]      = to
@@ -69,7 +75,7 @@ def send_completion_email(
     Sent to the responsible user when a lien search completes successfully.
     Attaches the NFC PDF if available.
     """
-    subject = f"NFC Completed — Matter {matter_id}"
+    subject = f"NFC Completed — Matter {file_number}"
 
     html = f"""
     <html><body style="font-family:Arial,sans-serif;color:#333;max-width:600px;margin:auto">
@@ -82,11 +88,11 @@ def send_completion_email(
         <table style="width:100%;border-collapse:collapse;margin:16px 0">
           <tr style="background:#f5f5f5">
             <td style="padding:10px;font-weight:bold;width:40%">Matter ID</td>
-            <td style="padding:10px">{matter_id}</td>
+            <td style="padding:10px">{file_number}</td>
           </tr>
           <tr>
-            <td style="padding:10px;font-weight:bold">File Number</td>
-            <td style="padding:10px">{file_number}</td>
+            <td style="padding:10px;font-weight:bold">Firm File Number</td>
+            <td style="padding:10px">{matter_id}</td>
           </tr>
           <tr style="background:#f5f5f5">
             <td style="padding:10px;font-weight:bold">Owner</td>
@@ -106,7 +112,7 @@ def send_completion_email(
           </tr>
         </table>
         <p>The NFC PDF is attached to this email. Please log in to AppLega and manually
-        process the <strong>"Receipt of Nothing Further Certificate"</strong> action on Matter {matter_id}.</p>
+        process the <strong>"Receipt of Nothing Further Certificate"</strong> action on Matter {file_number}.</p>
         <p style="color:#888;font-size:12px">This is an automated notification from POA Title.</p>
       </div>
     </body></html>
@@ -114,7 +120,7 @@ def send_completion_email(
 
     msg = _build_message(to, subject, html)
     if nfc_pdf_path:
-        _attach_pdf(msg, nfc_pdf_path, f"NFC_{matter_id}.pdf")
+        _attach_pdf(msg, nfc_pdf_path, f"NFC_{file_number}.pdf")
 
     return _send(msg)
 
@@ -134,7 +140,7 @@ def send_failure_email(
     Sent to responsible user when all retry attempts are exhausted.
     Per Annie: user must re-run the search manually.
     """
-    subject = f"NFC Search Failed — Matter {matter_id}"
+    subject = f"NFC Search Failed — Matter {file_number}"
 
     html = f"""
     <html><body style="font-family:Arial,sans-serif;color:#333;max-width:600px;margin:auto">
@@ -148,11 +154,11 @@ def send_failure_email(
         <table style="width:100%;border-collapse:collapse;margin:16px 0">
           <tr style="background:#f5f5f5">
             <td style="padding:10px;font-weight:bold;width:40%">Matter ID</td>
-            <td style="padding:10px">{matter_id}</td>
+            <td style="padding:10px">{file_number}</td>
           </tr>
           <tr>
-            <td style="padding:10px;font-weight:bold">File Number</td>
-            <td style="padding:10px">{file_number}</td>
+            <td style="padding:10px;font-weight:bold">Firm File Number</td>
+            <td style="padding:10px">{matter_id}</td>
           </tr>
           <tr style="background:#f5f5f5">
             <td style="padding:10px;font-weight:bold">Owner</td>
@@ -176,7 +182,7 @@ def send_failure_email(
           </tr>
         </table>
         <div style="background:#fff3cd;border:1px solid #ffc107;padding:12px;border-radius:4px;margin:16px 0">
-          <strong>Action Required:</strong> Please re-submit the NFC request for Matter {matter_id}
+          <strong>Action Required:</strong> Please re-submit the NFC request for Matter {file_number}
           in AppLega. You will <strong>not be charged</strong> for this failed attempt.
         </div>
         <p style="color:#888;font-size:12px">This is an automated notification from POA Title.</p>
@@ -201,7 +207,7 @@ def send_duplicate_alert_email(
     Sent when the same matter_id is submitted more than once.
     Per Annie: alert responsible user, do not process duplicate.
     """
-    subject = f"Duplicate NFC Request — Matter {matter_id}"
+    subject = f"Duplicate NFC Request — Matter {file_number}"
 
     html = f"""
     <html><body style="font-family:Arial,sans-serif;color:#333;max-width:600px;margin:auto">
@@ -215,11 +221,11 @@ def send_duplicate_alert_email(
         <table style="width:100%;border-collapse:collapse;margin:16px 0">
           <tr style="background:#f5f5f5">
             <td style="padding:10px;font-weight:bold;width:40%">Matter ID</td>
-            <td style="padding:10px">{matter_id}</td>
+            <td style="padding:10px">{file_number}</td>
           </tr>
           <tr>
-            <td style="padding:10px;font-weight:bold">File Number</td>
-            <td style="padding:10px">{file_number}</td>
+            <td style="padding:10px;font-weight:bold">Firm File Number</td>
+            <td style="padding:10px">{matter_id}</td>
           </tr>
           <tr style="background:#f5f5f5">
             <td style="padding:10px;font-weight:bold">Owner</td>
@@ -253,10 +259,15 @@ def send_applega_document_email(
     matter_id: str,
     pdf_paths: list[dict],
     applega_alias: str | None = None,
+    file_number: str | None = None,
 ) -> bool:
     """
     Sends NFC + deed documents to Applega via email.
     Subject must be [matter_id] — required by Chris/Applega for parsing.
+    NOTE: matter_id here is the webhook payload's matter_id field, used as-is
+    in the subject bracket per Applega's parsing requirement — do not change
+    this without confirming with Chris, even though it is the firm's file
+    number rather than the true Applega matter ID (file_number is that).
     applega_alias defaults to settings.applega_document_email (temp: ykamit@teqmavens.com).
     Update APPLEGA_DOCUMENT_EMAIL in .env when Chris provides the real address.
 
@@ -267,7 +278,7 @@ def send_applega_document_email(
 
     html = f"""
     <html><body style="font-family:Arial,sans-serif">
-      <p>Please find attached the documents for Matter ID: <strong>{matter_id}</strong></p>
+      <p>Please find attached the documents for Matter ID: <strong>{file_number or matter_id}</strong></p>
       <p>Documents included:</p>
       <ul>
         {"".join(f"<li>{p['filename']}</li>" for p in pdf_paths)}

@@ -170,6 +170,7 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
                 nfc_pdf_path=nfc_pdf_path,
                 reference_id=reference_id,
                 scraped_documents=result.documents if result else None,
+                file_number=file_number,
             )
         except Exception as wb_err:
             # Writeback is non-fatal — job still completes, email still sends
@@ -260,6 +261,7 @@ def _write_back_to_applega(
     nfc_pdf_path: str | None,
     reference_id: str,
     scraped_documents: list | None = None,
+    file_number: str = "",
 ) -> None:
     """
     Week 7: Push lienholders to Applega CRM and send document email.
@@ -322,6 +324,7 @@ def _write_back_to_applega(
         send_applega_document_email(
             matter_id=matter_id,
             pdf_paths=attachments,
+            file_number=file_number,
         )
         logger.info(
             f"[Worker] Applega document email sent | ref={reference_id} "
