@@ -4,11 +4,19 @@ Uses Tyler Technologies PublicSearch portal (same base as several TX counties).
 """
 from __future__ import annotations
 
+import asyncio
+import re
+
+from PIL import Image
 from playwright.async_api import Page
 from loguru import logger
 
 from app.scrapers.base import BaseScraper, ScraperResult, ScrapedDocument
 from app.scrapers.storage import upload_document
+
+# Pillow doesn't auto-register the JPEG codec unless a JPEG is opened/read
+# directly — its PDF writer needs it internally even for PNG-sourced images.
+Image.init()
 
 
 class BexarScraper(BaseScraper):
@@ -20,6 +28,58 @@ class BexarScraper(BaseScraper):
     def _street_address(property_address: str) -> str:
         """Street number + name only, e.g. '11411 Anaqua Springs' from the full address."""
         return property_address.split(",")[0].strip().upper()
+
+    async def _capture_document_pdf(self, page: Page, local_path: str) -> bool:
+        """
+        This portal has no native file download for free (public) access — the
+        document is rendered page-by-page in an embedded viewer (no canvas/img/
+        iframe with a stable selector, likely a closed-shadow-DOM component).
+        Screenshot each rendered page and assemble them into a single PDF.
+        """
+        viewer  = page.locator('[aria-label="Zoom In"]').locator("xpath=ancestor::section[1]")
+        nav     = page.locator('[aria-label="Zoom In"]').locator("xpath=ancestor::nav[1]")
+        spinner = page.locator('[aria-label="Loading content"]')
+
+        try:
+            await viewer.wait_for(state="visible", timeout=10_000)
+        except Exception:
+            return False
+
+        async def _wait_for_render() -> None:
+            # The viewer shows a "Loading content" spinner while a page renders —
+            # a fixed sleep races with this, capturing the spinner instead of the
+            # actual page content.
+            try:
+                await spinner.wait_for(state="visible", timeout=1_500)
+                await spinner.wait_for(state="hidden", timeout=10_000)
+            except Exception:
+                pass
+            await asyncio.sleep(0.3)
+
+        await _wait_for_render()
+
+        nav_text = await nav.inner_text()
+        match = re.search(r"of\s+(\d+)", nav_text)
+        total_pages = int(match.group(1)) if match else 1
+        total_pages = min(total_pages, 20)  # sane upper bound
+
+        page_images: list[Image.Image] = []
+        for p in range(1, total_pages + 1):
+            if p > 1:
+                try:
+                    await page.click('[aria-label="Go To Next Page"]', timeout=5000)
+                except Exception:
+                    break
+                await _wait_for_render()
+            shot_path = self.download_dir / f"_bexar_page_{p}.png"
+            await viewer.screenshot(path=str(shot_path))
+            page_images.append(Image.open(shot_path).convert("RGB"))
+
+        if not page_images:
+            return False
+
+        page_images[0].save(local_path, save_all=True, append_images=page_images[1:])
+        return True
 
     async def search_and_download(
         self,
@@ -94,18 +154,17 @@ class BexarScraper(BaseScraper):
                 doc_type = "DOT" if "deed of trust" in row_text.lower() else "DEED"
                 local_path = self._doc_path(reference_id, doc_type, i)
 
-                # Click to open document detail
-                async with page.expect_download() as dl_info:
-                    await row.click()
-                    await self._human_delay(300, 800)
-                    # Look for PDF download button
-                    try:
-                        await page.click("text=Download, text=PDF, [aria-label*='download']", timeout=5000)
-                    except Exception:
-                        pass
+                # Open document detail, then capture pages via the viewer
+                await row.click()
+                await page.wait_for_load_state("networkidle", timeout=self.timeout_ms)
+                await self._human_delay(500, 1000)
 
-                download = await dl_info.value
-                await download.save_as(local_path)
+                captured = await self._capture_document_pdf(page, local_path)
+                if not captured:
+                    logger.warning(f"[Bexar] Row {i} capture failed — no pages rendered | ref={reference_id}")
+                    await page.go_back()
+                    await self._human_delay()
+                    continue
 
                 s3_key = upload_document(local_path, self.county_name, reference_id, doc_type)
 
@@ -117,6 +176,11 @@ class BexarScraper(BaseScraper):
                 ))
                 logger.info(f"[Bexar] Downloaded {doc_type} #{i+1} | ref={reference_id}")
                 await page.go_back()
+                await page.wait_for_load_state("networkidle", timeout=self.timeout_ms)
+                try:
+                    await rows.first.wait_for(state="attached", timeout=15_000)
+                except Exception:
+                    pass
                 await self._human_delay()
 
             except Exception as e:
