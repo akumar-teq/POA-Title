@@ -3,7 +3,27 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, JobDetail, Lienholder, LienResult } from "@/lib/api";
+import { getToken } from "@/lib/auth";
 import StatusBadge from "@/components/StatusBadge";
+
+async function downloadNfc(jobId: string, matterId: string) {
+  const res = await fetch(api.nfcUrl(jobId), {
+    headers: { Authorization: `Bearer ${getToken()}` },
+  });
+  if (!res.ok) {
+    alert("Failed to download NFC PDF.");
+    return;
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `NFC_${matterId}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 
 function InfoRow({ label, value }: { label: string; value: string | null | undefined }) {
   return (
@@ -49,8 +69,6 @@ export default function JobDetailPage() {
   if (error)   return <div className="text-red-600 py-12 text-center">{error}</div>;
   if (!job)    return null;
 
-  const apiKey = typeof window !== "undefined" ? localStorage.getItem("poa_api_key") ?? "" : "";
-
   return (
     <div className="max-w-5xl">
       {/* Back link */}
@@ -67,14 +85,12 @@ export default function JobDetailPage() {
         <div className="flex items-center gap-3">
           <StatusBadge status={job.status} />
           {job.has_nfc && (
-            <a
-              href={`${api.nfcUrl(job.id)}?key=${encodeURIComponent(apiKey)}`}
-              target="_blank"
-              rel="noopener"
+            <button
+              onClick={() => downloadNfc(job.id, job.matter_id)}
               className="bg-[#1a3c5e] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#15304e]"
             >
               Download NFC PDF
-            </a>
+            </button>
           )}
         </div>
       </div>
