@@ -47,9 +47,10 @@ def extract(pdf_path: str) -> str:
     try:
         doc = fitz.open(pdf_path)
         pages_text: list[str] = []
+        page_count = len(doc)
         matrix = fitz.Matrix(RENDER_DPI / 72, RENDER_DPI / 72)
 
-        for page_num in range(len(doc)):
+        for page_num in range(page_count):
             page = doc[page_num]
             pixmap = page.get_pixmap(matrix=matrix, alpha=False)
 
@@ -65,7 +66,7 @@ def extract(pdf_path: str) -> str:
         full_text = "\n".join(pages_text).strip()
 
         logger.debug(
-            f"[Tesseract] Extracted {len(full_text)} chars from {len(doc)} pages | {pdf_path}"
+            f"[Tesseract] Extracted {len(full_text)} chars from {page_count} pages | {pdf_path}"
         )
         return full_text
 

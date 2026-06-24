@@ -119,6 +119,10 @@ class BaseScraper(ABC):
                 user_agent=random.choice(USER_AGENTS),
                 viewport={"width": 1366, "height": 768},
                 accept_downloads=True,
+                # 3x pixel density — county portals that require screenshot-based
+                # document capture (no native download) need this for OCR to
+                # produce usable text; default 1x density is too blurry.
+                device_scale_factor=3,
             )
             # Remove automation flag
             await context.add_init_script(
