@@ -169,6 +169,7 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
                 lien_summary=lien_summary,
                 nfc_pdf_path=nfc_pdf_path,
                 reference_id=reference_id,
+                scraped_documents=result.documents if result else None,
             )
         except Exception as wb_err:
             # Writeback is non-fatal — job still completes, email still sends
@@ -258,6 +259,7 @@ def _write_back_to_applega(
     lien_summary,
     nfc_pdf_path: str | None,
     reference_id: str,
+    scraped_documents: list | None = None,
 ) -> None:
     """
     Week 7: Push lienholders to Applega CRM and send document email.
@@ -306,13 +308,25 @@ def _write_back_to_applega(
         if primary_lh and primary_lh.legal_description and account_id:
             applega_client.update_legal_description(account_id, primary_lh.legal_description)
 
-    # ── 3. Send NFC + documents to Applega via email ──────────────────────
+    # ── 3. Send NFC + scraped source documents to Applega via email ───────
     if nfc_pdf_path:
+        attachments = [{"path": nfc_pdf_path, "filename": f"NFC_{reference_id}.pdf"}]
+        for i, doc in enumerate(scraped_documents or [], start=1):
+            doc_path = doc.local_path or doc.s3_path
+            if doc_path:
+                attachments.append({
+                    "path": doc_path,
+                    "filename": f"{doc.doc_type}_{i}_{reference_id}.pdf",
+                })
+
         send_applega_document_email(
             matter_id=matter_id,
-            pdf_paths=[{"path": nfc_pdf_path, "filename": f"NFC_{reference_id}.pdf"}],
+            pdf_paths=attachments,
         )
-        logger.info(f"[Worker] Applega document email sent | ref={reference_id}")
+        logger.info(
+            f"[Worker] Applega document email sent | ref={reference_id} "
+            f"| attachments={len(attachments)}"
+        )
 
 
 def _save_scraper_results(job_id: str, tenant_id: str, result) -> None:

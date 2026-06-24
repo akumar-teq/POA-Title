@@ -5,10 +5,12 @@ Uses Tyler Technologies PublicSearch portal (same base as several TX counties).
 from __future__ import annotations
 
 import asyncio
+import io
 import re
 
+import httpx
 from PIL import Image
-from playwright.async_api import Page
+from playwright.async_api import Page, Response
 from loguru import logger
 
 from app.scrapers.base import BaseScraper, ScraperResult, ScrapedDocument
@@ -17,6 +19,8 @@ from app.scrapers.storage import upload_document
 # Pillow doesn't auto-register the JPEG codec unless a JPEG is opened/read
 # directly — its PDF writer needs it internally even for PNG-sourced images.
 Image.init()
+
+_IMAGE_URL_RE = re.compile(r"/files/documents/\d+/images/\d+_(\d+)\.(png|jpg|jpeg)")
 
 
 class BexarScraper(BaseScraper):
@@ -31,37 +35,88 @@ class BexarScraper(BaseScraper):
 
     async def _capture_document_pdf(self, page: Page, local_path: str) -> bool:
         """
-        This portal has no native file download for free (public) access — the
-        document is rendered page-by-page in an embedded viewer (no canvas/img/
-        iframe with a stable selector, likely a closed-shadow-DOM component).
-        Screenshot each rendered page and assemble them into a single PDF.
+        The viewer loads each page as a signed, time-limited image URL
+        (/files/documents/{doc}/images/{id}_{page}.png?exp=...&sig=...) —
+        the actual source scan, far sharper than screenshotting the rendered
+        viewer. Page 1's request fires as soon as the document opens, so the
+        listener must already be attached by the time this is called (the
+        caller registers it before clicking the row). Falls back to viewer
+        screenshots if no image URLs were observed (e.g. markup changes).
         """
-        viewer  = page.locator('[aria-label="Zoom In"]').locator("xpath=ancestor::section[1]")
-        nav     = page.locator('[aria-label="Zoom In"]').locator("xpath=ancestor::nav[1]")
-        spinner = page.locator('[aria-label="Loading content"]')
+        page_urls: dict[int, str] = self._pending_image_urls
+        self._pending_image_urls = {}
 
+        nav = page.locator('[aria-label="Zoom In"]').locator("xpath=ancestor::nav[1]")
         try:
-            await viewer.wait_for(state="visible", timeout=10_000)
+            await page.locator('[aria-label="Zoom In"]').wait_for(state="visible", timeout=10_000)
         except Exception:
             return False
 
+        nav_text = await nav.inner_text()
+        match = re.search(r"of\s+(\d+)", nav_text)
+        total_pages = min(int(match.group(1)) if match else 1, 20)
+
+        for p in range(2, total_pages + 1):
+            if p in page_urls:
+                continue
+            try:
+                await page.click('[aria-label="Go To Next Page"]', timeout=5000)
+                await page.wait_for_timeout(900)  # let the image request fire
+            except Exception:
+                break
+
+        page_urls = {**page_urls, **self._pending_image_urls}
+
+        if len(page_urls) >= max(1, total_pages // 2):
+            return await self._download_page_images(page, page_urls, total_pages, local_path)
+
+        logger.warning(f"[Bexar] Only {len(page_urls)}/{total_pages} image URLs observed — falling back to screenshots")
+        return await self._screenshot_fallback(page, total_pages, local_path)
+
+    async def _download_page_images(
+        self, page: Page, page_urls: dict[int, str], total_pages: int, local_path: str,
+    ) -> bool:
+        cookies = await page.context.cookies()
+        cookie_header = "; ".join(f"{c['name']}={c['value']}" for c in cookies)
+        ua = await page.evaluate("navigator.userAgent")
+
+        images: list[Image.Image] = []
+        async with httpx.AsyncClient(timeout=20) as client:
+            for p in range(1, total_pages + 1):
+                url = page_urls.get(p)
+                if not url:
+                    continue
+                try:
+                    resp = await client.get(url, headers={"Cookie": cookie_header, "User-Agent": ua})
+                    if resp.status_code == 200:
+                        images.append(Image.open(io.BytesIO(resp.content)).convert("RGB"))
+                except Exception as e:
+                    logger.warning(f"[Bexar] Failed to fetch page {p} image: {e}")
+
+        if not images:
+            return False
+        # Without explicit resolution, Pillow's PDF writer defaults to 72 DPI
+        # (1px = 1pt) — these source scans are ~200 DPI, so the page would be
+        # read back as ~26x44 inches. Downstream OCR re-renders PDF pages at
+        # 300 DPI from their point-space size, so that mismatch turned a
+        # normal page into a 100+ megapixel image (DecompressionBombWarning,
+        # 60+ seconds per page). Set the real resolution so the page size in
+        # points matches the actual physical page.
+        images[0].save(local_path, save_all=True, append_images=images[1:], resolution=200.0)
+        return True
+
+    async def _screenshot_fallback(self, page: Page, total_pages: int, local_path: str) -> bool:
+        """Used only if the image-URL capture above found nothing usable."""
+        viewer  = page.locator('[aria-label="Zoom In"]').locator("xpath=ancestor::section[1]")
+        spinner = page.locator('[aria-label="Loading content"]')
+
         async def _wait_for_render() -> None:
-            # The viewer shows a "Loading content" spinner while a page renders —
-            # a fixed sleep races with this, capturing the spinner instead of the
-            # actual page content.
             try:
                 await spinner.wait_for(state="visible", timeout=1_500)
                 await spinner.wait_for(state="hidden", timeout=10_000)
             except Exception:
                 pass
             await asyncio.sleep(0.3)
-
-        await _wait_for_render()
-
-        nav_text = await nav.inner_text()
-        match = re.search(r"of\s+(\d+)", nav_text)
-        total_pages = int(match.group(1)) if match else 1
-        total_pages = min(total_pages, 20)  # sane upper bound
 
         page_images: list[Image.Image] = []
         for p in range(1, total_pages + 1):
@@ -77,7 +132,6 @@ class BexarScraper(BaseScraper):
 
         if not page_images:
             return False
-
         page_images[0].save(local_path, save_all=True, append_images=page_images[1:])
         return True
 
@@ -91,6 +145,18 @@ class BexarScraper(BaseScraper):
 
         documents: list[ScrapedDocument] = []
         street_address = self._street_address(property_address)
+
+        # Track signed page-image URLs as the viewer requests them — must be
+        # attached before any document is opened, since page 1's image loads
+        # immediately on navigation.
+        self._pending_image_urls: dict[int, str] = {}
+
+        def _on_response(response: Response) -> None:
+            m = _IMAGE_URL_RE.search(response.url)
+            if m:
+                self._pending_image_urls[int(m.group(1))] = response.url
+
+        page.on("response", _on_response)
 
         await page.goto(self.base_url, timeout=self.timeout_ms)
         await self._human_delay()
@@ -153,6 +219,10 @@ class BexarScraper(BaseScraper):
 
                 doc_type = "DOT" if "deed of trust" in row_text.lower() else "DEED"
                 local_path = self._doc_path(reference_id, doc_type, i)
+
+                # Reset before opening a new document so no URLs leak in
+                # from the previous one
+                self._pending_image_urls = {}
 
                 # Open document detail, then capture pages via the viewer
                 await row.click()
