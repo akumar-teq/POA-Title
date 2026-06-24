@@ -85,8 +85,9 @@ LIEN_JSON_SCHEMA = {
     "required": [
         "grantor", "grantee", "lender", "trustee",
         "loan_amount", "recording_date", "legal_description",
-        "lien_type", "confidence",
+        "lien_type", "instrument_number", "confidence",
     ],
+    "additionalProperties": False,
 }
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -151,11 +152,7 @@ def analyze_lien_document(
         output_config={
             "format": {
                 "type": "json_schema",
-                "json_schema": {
-                    "name": "lien_extraction",
-                    "strict": True,
-                    "schema": LIEN_JSON_SCHEMA,
-                },
+                "schema": LIEN_JSON_SCHEMA,
             }
         },
     ) as stream:
