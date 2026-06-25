@@ -33,6 +33,20 @@ class BexarScraper(BaseScraper):
         """Street number + name only, e.g. '11411 Anaqua Springs' from the full address."""
         return property_address.split(",")[0].strip().upper()
 
+    @staticmethod
+    def _property_keyword(property_address: str) -> str:
+        """
+        Street name only, no house number, e.g. 'ANAQUA SPRINGS' from
+        '11411 Anaqua Springs'. Used to match the subject property: this
+        portal's address column is frequently blank ("N/A") even for the
+        correct row, but the subdivision/legal-description field reliably
+        contains the street name (subdivisions are commonly named after
+        their street), so this is a more dependable match than the literal
+        address column.
+        """
+        street = BexarScraper._street_address(property_address)
+        return re.sub(r"^\d+\s+", "", street).strip()
+
     async def _capture_document_pdf(self, page: Page, local_path: str) -> bool:
         """
         The viewer loads each page as a signed, time-limited image URL
@@ -144,7 +158,8 @@ class BexarScraper(BaseScraper):
     ) -> ScraperResult:
 
         documents: list[ScrapedDocument] = []
-        street_address = self._street_address(property_address)
+        street_address  = self._street_address(property_address)
+        property_keyword = self._property_keyword(property_address)
 
         # Track signed page-image URLs as the viewer requests them — must be
         # attached before any document is opened, since page 1's image loads
@@ -161,13 +176,14 @@ class BexarScraper(BaseScraper):
         await page.goto(self.base_url, timeout=self.timeout_ms)
         await self._human_delay()
 
-        # ── Enter property address in the unified quick-search box ───────
-        # NOTE: this portal does loose/partial matching on the search term —
-        # a house-number-only or short search can pull in unrelated nearby
-        # properties (e.g. same house number on a different street in the
-        # same subdivision). Rows are filtered below against the exact
-        # street address before being accepted.
-        await page.fill('input[placeholder*="Search for grantor"]', street_address)
+        # ── Enter grantor/grantee name in the unified quick-search box ────
+        # Name search (not address) finds the current owner's full relevant
+        # chain of title, including the deed that conveyed the property to
+        # them — address search misses it entirely when the portal doesn't
+        # index that document's address field. Results are filtered below
+        # to the subject property only, since a name search returns every
+        # property the owner has ever transacted on.
+        await page.fill('input[placeholder*="Search for grantor"]', owner_name)
         await self._human_delay()
 
         # ── Submit search ─────────────────────────────────────────────────
@@ -196,20 +212,23 @@ class BexarScraper(BaseScraper):
         count = await rows.count()
         logger.info(f"[Bexar] Found {count} raw rows | ref={reference_id}")
 
-        # ── Filter out unrelated properties ───────────────────────────────
-        # This portal does loose/partial matching on the search term, so a
-        # search can pull in a different street that happens to share the
-        # same house number within the same subdivision. Only keep rows
-        # whose address column matches the subject street address exactly.
+        # ── Filter to the subject property only ───────────────────────────
+        # A name search returns every property the owner has ever
+        # transacted on. Match on the property keyword (street name minus
+        # house number) rather than the literal address column, since that
+        # column is frequently "N/A" even for the correct row — the
+        # subdivision/legal-description field reliably contains it instead.
+        # Falls back to the full street address in case it IS populated.
         matched_indices: list[int] = []
         for i in range(count):
             row_text = await rows.nth(i).inner_text()
-            if street_address in row_text.upper():
+            row_upper = row_text.upper()
+            if property_keyword in row_upper or street_address in row_upper:
                 matched_indices.append(i)
 
         logger.info(
-            f"[Bexar] {len(matched_indices)}/{count} rows matched address "
-            f"'{street_address}' | ref={reference_id}"
+            f"[Bexar] {len(matched_indices)}/{count} rows matched property "
+            f"'{property_keyword}' | ref={reference_id}"
         )
 
         for i in matched_indices[:10]:
