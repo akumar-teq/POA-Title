@@ -214,21 +214,60 @@ class BexarScraper(BaseScraper):
 
         # ── Filter to the subject property only ───────────────────────────
         # A name search returns every property the owner has ever
-        # transacted on. Match on the property keyword (street name minus
-        # house number) rather than the literal address column, since that
-        # column is frequently "N/A" even for the correct row — the
-        # subdivision/legal-description field reliably contains it instead.
-        # Falls back to the full street address in case it IS populated.
-        matched_indices: list[int] = []
+        # transacted on. The address column is unreliable on its own — it's
+        # frequently blank, and even when populated, county data entry has
+        # typos/abbreviations (observed: "CREST" entered as "CRST", or as
+        # "DAYLIGHTS CREST" with an extra letter) that break literal text
+        # matching. Lot + Block is far more stable: in testing it stayed
+        # consistent across every row for a property even where the address
+        # text varied or was missing entirely.
+        #
+        # Strategy: first pass finds rows with a clear address/keyword match
+        # and uses them to learn the subject property's Lot + Block. Second
+        # pass then matches every row against that Lot + Block, recovering
+        # rows the address text alone would have missed.
+        all_rows: list[dict] = []
         for i in range(count):
             row_text = await rows.nth(i).inner_text()
-            row_upper = row_text.upper()
-            if property_keyword in row_upper or street_address in row_upper:
-                matched_indices.append(i)
+            cells = row_text.split("\t")
+            all_rows.append({
+                "index": i,
+                "text_upper": row_text.upper(),
+                "lot":   cells[10].strip() if len(cells) > 10 else "",
+                "block": cells[11].strip() if len(cells) > 11 else "",
+            })
+
+        address_matched = [
+            r for r in all_rows
+            if property_keyword in r["text_upper"] or street_address in r["text_upper"]
+        ]
+
+        subject_lot_blocks: set[tuple[str, str]] = {
+            (r["lot"], r["block"]) for r in address_matched
+            if r["lot"] and r["block"] and r["lot"] != "N/A" and r["block"] != "N/A"
+        }
+
+        if subject_lot_blocks:
+            lot_block_matched = [
+                r for r in all_rows
+                if (r["lot"], r["block"]) in subject_lot_blocks
+            ]
+            matched_indices = sorted({r["index"] for r in address_matched + lot_block_matched})
+            logger.info(
+                f"[Bexar] Lot/Block for subject property: {subject_lot_blocks} | ref={reference_id}"
+            )
+        else:
+            # No row had a usable address/keyword match to bootstrap Lot+Block
+            # from — fall back to address-only matching.
+            matched_indices = sorted({r["index"] for r in address_matched})
+            logger.warning(
+                f"[Bexar] Could not determine Lot/Block — falling back to "
+                f"address-only matching | ref={reference_id}"
+            )
 
         logger.info(
             f"[Bexar] {len(matched_indices)}/{count} rows matched property "
-            f"'{property_keyword}' | ref={reference_id}"
+            f"'{property_keyword}' (address or Lot/Block) | ref={reference_id}"
         )
 
         for i in matched_indices[:10]:
