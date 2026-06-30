@@ -139,7 +139,12 @@ class BexarScraper(BaseScraper):
                     await page.click('[aria-label="Go To Next Page"]', timeout=5000)
                 except Exception:
                     break
-                await _wait_for_render()
+            # Wait before every screenshot, including page 1 — without this,
+            # a page-1 screenshot taken right after opening the document can
+            # catch the "Loading content" spinner instead of the rendered
+            # page (confirmed live: two single-page documents were captured
+            # as pure spinner images, 0 usable OCR text).
+            await _wait_for_render()
             shot_path = self.download_dir / f"_bexar_page_{p}.png"
             await viewer.screenshot(path=str(shot_path))
             page_images.append(Image.open(shot_path).convert("RGB"))
