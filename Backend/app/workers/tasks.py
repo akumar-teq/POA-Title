@@ -252,6 +252,36 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
 
 # ── Pipeline stage helpers ────────────────────────────────────────────────────
 
+def _merge_scraped_pdfs(doc_paths: list[str], reference_id: str) -> str | None:
+    """Merge all scraped document PDFs into one combined PDF using PyMuPDF."""
+    try:
+        import fitz  # PyMuPDF
+        import tempfile, os
+
+        combined = fitz.open()
+        for path in doc_paths:
+            try:
+                src = fitz.open(path)
+                combined.insert_pdf(src)
+                src.close()
+            except Exception as e:
+                logger.warning(f"[Worker] Skipping {path} in merge: {e}")
+
+        if combined.page_count == 0:
+            combined.close()
+            return None
+
+        out_dir = os.path.dirname(doc_paths[0])
+        out_path = os.path.join(out_dir, f"DOCUMENTS_{reference_id}.pdf")
+        combined.save(out_path)
+        combined.close()
+        logger.info(f"[Worker] Merged {len(doc_paths)} docs → {out_path}")
+        return out_path
+    except Exception as e:
+        logger.error(f"[Worker] PDF merge failed | ref={reference_id} | {e}")
+        return None
+
+
 def _write_back_to_applega(
     job_id: str,
     tenant_id: str,
@@ -310,15 +340,21 @@ def _write_back_to_applega(
         if primary_lh and primary_lh.legal_description and account_id:
             applega_client.update_legal_description(account_id, primary_lh.legal_description)
 
-    # ── 3. Send NFC + scraped source documents to Applega via email ───────
+    # ── 3. Send NFC + combined scraped documents to Applega via email ────
     if nfc_pdf_path:
         attachments = [{"path": nfc_pdf_path, "filename": f"NFC_{reference_id}.pdf"}]
-        for i, doc in enumerate(scraped_documents or [], start=1):
-            doc_path = doc.local_path or doc.s3_path
-            if doc_path:
+
+        doc_paths = [
+            doc.local_path or doc.s3_path
+            for doc in (scraped_documents or [])
+            if doc.local_path or doc.s3_path
+        ]
+        if doc_paths:
+            combined_path = _merge_scraped_pdfs(doc_paths, reference_id)
+            if combined_path:
                 attachments.append({
-                    "path": doc_path,
-                    "filename": f"{doc.doc_type}_{i}_{reference_id}.pdf",
+                    "path": combined_path,
+                    "filename": f"DOCUMENTS_{reference_id}.pdf",
                 })
 
         send_applega_document_email(
