@@ -15,9 +15,8 @@ from loguru import logger
 
 from app.scrapers.base import BaseScraper, ScraperResult, ScrapedDocument
 from app.scrapers.storage import upload_document
+from app.scrapers.counties.tyler_utils import save_images_as_pdf
 
-# Pillow doesn't auto-register the JPEG codec unless a JPEG is opened/read
-# directly — its PDF writer needs it internally even for PNG-sourced images.
 Image.init()
 
 _IMAGE_URL_RE = re.compile(r"/files/documents/\d+/images/\d+_(\d+)\.(png|jpg|jpeg)")
@@ -68,7 +67,7 @@ class BexarScraper(BaseScraper):
 
         nav_text = await nav.inner_text()
         match = re.search(r"of\s+(\d+)", nav_text)
-        total_pages = min(int(match.group(1)) if match else 1, 20)
+        total_pages = min(int(match.group(1)) if match else 1, 60)
 
         for p in range(2, total_pages + 1):
             if p in page_urls:
@@ -109,14 +108,7 @@ class BexarScraper(BaseScraper):
 
         if not images:
             return False
-        # Without explicit resolution, Pillow's PDF writer defaults to 72 DPI
-        # (1px = 1pt) — these source scans are ~200 DPI, so the page would be
-        # read back as ~26x44 inches. Downstream OCR re-renders PDF pages at
-        # 300 DPI from their point-space size, so that mismatch turned a
-        # normal page into a 100+ megapixel image (DecompressionBombWarning,
-        # 60+ seconds per page). Set the real resolution so the page size in
-        # points matches the actual physical page.
-        images[0].save(local_path, save_all=True, append_images=images[1:], resolution=200.0)
+        save_images_as_pdf(images, local_path, source_dpi=200)
         return True
 
     async def _screenshot_fallback(self, page: Page, total_pages: int, local_path: str) -> bool:
@@ -151,7 +143,7 @@ class BexarScraper(BaseScraper):
 
         if not page_images:
             return False
-        page_images[0].save(local_path, save_all=True, append_images=page_images[1:])
+        save_images_as_pdf(page_images, local_path, source_dpi=200)
         return True
 
     async def search_and_download(
@@ -275,7 +267,11 @@ class BexarScraper(BaseScraper):
             f"'{property_keyword}' (address or Lot/Block) | ref={reference_id}"
         )
 
-        for i in matched_indices[:10]:
+        # Portal lists documents newest-first; reverse so output PDF matches
+        # the conventional title-chain order: oldest deed first.
+        download_indices = list(reversed(matched_indices[:10]))
+
+        for i in download_indices:
             try:
                 row = rows.nth(i)
                 row_text = await row.inner_text()
