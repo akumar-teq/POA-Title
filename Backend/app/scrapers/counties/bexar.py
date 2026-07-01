@@ -113,7 +113,8 @@ class BexarScraper(BaseScraper):
 
     async def _screenshot_fallback(self, page: Page, total_pages: int, local_path: str) -> bool:
         """Used only if the image-URL capture above found nothing usable."""
-        viewer  = page.locator('[aria-label="Zoom In"]').locator("xpath=ancestor::section[1]")
+        section = page.locator('[aria-label="Zoom In"]').locator("xpath=ancestor::section[1]")
+        nav     = page.locator('[aria-label="Zoom In"]').locator("xpath=ancestor::nav[1]")
         spinner = page.locator('[aria-label="Loading content"]')
 
         async def _wait_for_render() -> None:
@@ -124,6 +125,29 @@ class BexarScraper(BaseScraper):
                 pass
             await asyncio.sleep(0.3)
 
+        # The image-URL capture navigates through pages before deciding to
+        # fall back — reset to page 1 so screenshots start from the beginning.
+        try:
+            await page.click('[aria-label="Go To First Page"]', timeout=3_000)
+            await page.wait_for_timeout(400)
+        except Exception:
+            pass
+
+        # Measure nav toolbar height once so we can crop it from every
+        # screenshot. Bounding boxes are in CSS pixels; screenshots are taken
+        # at device_scale_factor=3, so multiply by 3 to get physical pixels.
+        SCALE = 3
+        toolbar_crop_px = 0
+        try:
+            section_bb = await section.bounding_box()
+            nav_bb     = await nav.bounding_box()
+            if section_bb and nav_bb:
+                toolbar_crop_px = int(
+                    ((nav_bb["y"] - section_bb["y"]) + nav_bb["height"]) * SCALE
+                )
+        except Exception:
+            pass
+
         page_images: list[Image.Image] = []
         for p in range(1, total_pages + 1):
             if p > 1:
@@ -131,15 +155,13 @@ class BexarScraper(BaseScraper):
                     await page.click('[aria-label="Go To Next Page"]', timeout=5000)
                 except Exception:
                     break
-            # Wait before every screenshot, including page 1 — without this,
-            # a page-1 screenshot taken right after opening the document can
-            # catch the "Loading content" spinner instead of the rendered
-            # page (confirmed live: two single-page documents were captured
-            # as pure spinner images, 0 usable OCR text).
             await _wait_for_render()
             shot_path = self.download_dir / f"_bexar_page_{p}.png"
-            await viewer.screenshot(path=str(shot_path))
-            page_images.append(Image.open(shot_path).convert("RGB"))
+            await section.screenshot(path=str(shot_path))
+            img = Image.open(shot_path).convert("RGB")
+            if toolbar_crop_px > 0 and toolbar_crop_px < img.height // 2:
+                img = img.crop((0, toolbar_crop_px, img.width, img.height))
+            page_images.append(img)
 
         if not page_images:
             return False
