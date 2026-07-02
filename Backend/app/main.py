@@ -3,7 +3,6 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
-from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.core.config import get_settings
 from app.core.logging import setup_logging
@@ -36,9 +35,6 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json" if settings.is_dev else None,
         lifespan=lifespan,
     )
-
-    # Trust X-Forwarded-Proto from Nginx so redirects use https://
-    app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
     # ── CORS ──────────────────────────────────────────────────────────────────
     app.add_middleware(
