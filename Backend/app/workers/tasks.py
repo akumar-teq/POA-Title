@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from app.workers.celery_app import celery_app
 from loguru import logger
 
@@ -252,11 +254,14 @@ def process_search_job(self, reference_id: str, job_id: str, payload: dict, tena
 
 # ── Pipeline stage helpers ────────────────────────────────────────────────────
 
+DOCUMENTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "documents_pdfs")
+
+
 def _merge_scraped_pdfs(doc_paths: list[str], reference_id: str) -> str | None:
-    """Merge all scraped document PDFs into one combined PDF using PyMuPDF."""
+    """Merge all scraped document PDFs into one combined PDF using PyMuPDF.
+    Saves to a permanent directory (not /tmp) so the file survives reboots."""
     try:
         import fitz  # PyMuPDF
-        import tempfile, os
 
         combined = fitz.open()
         for path in doc_paths:
@@ -271,8 +276,8 @@ def _merge_scraped_pdfs(doc_paths: list[str], reference_id: str) -> str | None:
             combined.close()
             return None
 
-        out_dir = os.path.dirname(doc_paths[0])
-        out_path = os.path.join(out_dir, f"DOCUMENTS_{reference_id}.pdf")
+        os.makedirs(DOCUMENTS_DIR, exist_ok=True)
+        out_path = os.path.join(DOCUMENTS_DIR, f"DOCUMENTS_{reference_id}.pdf")
         combined.save(out_path)
         combined.close()
         logger.info(f"[Worker] Merged {len(doc_paths)} docs → {out_path}")
@@ -356,6 +361,7 @@ def _write_back_to_applega(
                     "path": combined_path,
                     "filename": f"DOCUMENTS_{reference_id}.pdf",
                 })
+                _update_job_documents_path(job_id, combined_path)
 
         send_applega_document_email(
             matter_id=matter_id,
@@ -452,6 +458,21 @@ def _update_job_nfc_path(job_id: str, nfc_path: str) -> None:
             session.commit()
     except Exception as e:
         logger.error(f"[Worker] NFC path update failed | job_id={job_id} | {e}")
+
+
+def _update_job_documents_path(job_id: str, documents_path: str) -> None:
+    try:
+        from app.core.database import SyncSessionLocal
+        from app.models.job import Job
+        from sqlalchemy import update as sa_update
+
+        with SyncSessionLocal() as session:
+            session.execute(
+                sa_update(Job).where(Job.id == job_id).values(documents_pdf_path=documents_path)
+            )
+            session.commit()
+    except Exception as e:
+        logger.error(f"[Worker] Documents path update failed | job_id={job_id} | {e}")
 
 
 def _create_billing_record(

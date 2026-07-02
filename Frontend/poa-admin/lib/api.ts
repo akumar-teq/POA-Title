@@ -48,6 +48,7 @@ export interface JobDetail extends JobRow {
   attempts: number;
   last_error: string | null;
   nfc_path: string | null;
+  has_documents: boolean;
   started_at: string | null;
   created_at: string | null;
 }
@@ -208,6 +209,7 @@ export const api = {
     }>(`/admin/jobs/${id}`),
 
   nfcUrl: (id: string) => `${BASE}/api/v1/admin/jobs/${id}/nfc`,
+  documentsUrl: (id: string) => `${BASE}/api/v1/admin/jobs/${id}/documents`,
 
   billing: (params: { year?: number; month?: number; page?: number; per_page?: number }) => {
     const q = new URLSearchParams();
@@ -225,6 +227,20 @@ export const api = {
       };
     }>(`/cms/billing?${q}`);
   },
+
+  scrape: (body: {
+    homeowner_name: string;
+    property_address: string;
+    county: string;
+    file_number: string;
+    matter_id: string;
+    account_id: string;
+    responsible_user_email?: string;
+  }) =>
+    apiFetch<{ success: boolean; data: { job_id: string; reference_id: string; status: string } }>(
+      "/admin/scrape",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
 
   scrapers: () =>
     apiFetch<{ success: boolean; data: { scrapers: ScraperInfo[]; total: number } }>("/admin/scrapers"),

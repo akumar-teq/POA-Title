@@ -59,6 +59,7 @@ class Job(Base, TimestampMixin):
     lien_type: Mapped[LienType | None] = mapped_column(SAEnum(LienType), nullable=True)
     is_qualifying_lien: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     nfc_s3_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    documents_pdf_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     deed_s3_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     deed_of_trust_s3_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
 

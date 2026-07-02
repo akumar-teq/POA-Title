@@ -6,19 +6,19 @@ import { api, JobDetail, Lienholder, LienResult } from "@/lib/api";
 import { getToken } from "@/lib/auth";
 import StatusBadge from "@/components/StatusBadge";
 
-async function downloadNfc(jobId: string, matterId: string) {
-  const res = await fetch(api.nfcUrl(jobId), {
+async function downloadPdf(fetchUrl: string, filename: string) {
+  const res = await fetch(fetchUrl, {
     headers: { Authorization: `Bearer ${getToken()}` },
   });
   if (!res.ok) {
-    alert("Failed to download NFC PDF.");
+    alert("Failed to download PDF.");
     return;
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `NFC_${matterId}.pdf`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -86,10 +86,18 @@ export default function JobDetailPage() {
           <StatusBadge status={job.status} />
           {job.has_nfc && (
             <button
-              onClick={() => downloadNfc(job.id, job.matter_id)}
+              onClick={() => downloadPdf(api.nfcUrl(job.id), `NFC_${job.matter_id}.pdf`)}
               className="bg-[#1a3c5e] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#15304e]"
             >
               Download NFC PDF
+            </button>
+          )}
+          {job.has_documents && (
+            <button
+              onClick={() => downloadPdf(api.documentsUrl(job.id), `DOCUMENTS_${job.matter_id}.pdf`)}
+              className="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-emerald-700"
+            >
+              Download Documents PDF
             </button>
           )}
         </div>

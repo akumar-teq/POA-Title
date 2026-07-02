@@ -167,6 +167,106 @@ async def download_nfc(
     )
 
 
+@router.get("/jobs/{job_id}/documents")
+async def download_documents(
+    job_id: str,
+    tenant: TenantContext = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Stream the combined documents PDF for download."""
+    job = await _get_job_or_404(db, job_id, tenant.id)
+
+    if not job.documents_pdf_path:
+        raise HTTPException(status_code=404, detail="Documents PDF not yet generated for this job")
+
+    if not os.path.exists(job.documents_pdf_path):
+        raise HTTPException(status_code=404, detail="Documents PDF file not found on disk")
+
+    filename = f"DOCUMENTS_{job.reference_id}.pdf"
+    return FileResponse(
+        path=job.documents_pdf_path,
+        media_type="application/pdf",
+        filename=filename,
+    )
+
+
+# ── Admin-triggered scrape ───────────────────────────────────────────────────
+
+from pydantic import BaseModel as _BaseModel, Field as _Field
+
+
+class AdminScrapeRequest(_BaseModel):
+    homeowner_name: str = _Field(..., min_length=2, max_length=200)
+    property_address: str = _Field(..., min_length=5, max_length=500)
+    county: str = _Field(..., min_length=2, max_length=100)
+    file_number: str = _Field(..., min_length=1, max_length=100)
+    matter_id: str = _Field(..., min_length=1, max_length=100)
+    account_id: str = _Field(..., min_length=1, max_length=100)
+    responsible_user_email: str = _Field(default="", max_length=200)
+
+
+@router.post("/scrape", status_code=202)
+async def admin_scrape(
+    body: AdminScrapeRequest,
+    tenant: TenantContext = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Admin-triggered search job — same pipeline as webhook but uses admin auth."""
+    from datetime import datetime, timezone
+    from app.models.audit_log import AuditLog
+    from app.repositories.job import JobRepository
+    from app.services.queue import enqueue_search_job
+    from app.utils.reference_id import generate_reference_id
+
+    now = datetime.now(timezone.utc)
+    job_repo = JobRepository(db, tenant.id)
+    job = await job_repo.create(
+        reference_id=generate_reference_id(),
+        homeowner_name=body.homeowner_name,
+        property_address=body.property_address,
+        county=body.county,
+        file_number=body.file_number,
+        applega_firm_id=tenant.firm_id,
+        matter_id=body.matter_id,
+        account_id=body.account_id,
+        status=JobStatus.QUEUED,
+        queued_at=now,
+    )
+
+    db.add(AuditLog(
+        tenant_id=tenant.id,
+        job_id=job.id,
+        event="ADMIN_SCRAPE_TRIGGERED",
+        level="info",
+        message=f"Admin-triggered search for {body.county} county",
+        meta={"reference_id": job.reference_id, "file_number": body.file_number, "county": body.county},
+    ))
+    await db.commit()
+
+    payload = body.model_dump()
+    payload["firm_id"] = tenant.firm_id
+    try:
+        enqueue_search_job(
+            reference_id=job.reference_id,
+            job_id=job.id,
+            payload=payload,
+            tenant_id=tenant.id,
+        )
+    except Exception as e:
+        await job_repo.update_by_id(job.id, status=JobStatus.FAILED, last_error=f"Queue error: {e}")
+        await db.commit()
+        raise HTTPException(status_code=500, detail=f"Failed to queue job: {e}")
+
+    return {
+        "success": True,
+        "data": {
+            "job_id": job.id,
+            "reference_id": job.reference_id,
+            "status": "QUEUED",
+        },
+    }
+
+
 # ── Scraper endpoints ─────────────────────────────────────────────────────────
 
 _BATCH_MAP = {
@@ -305,6 +405,7 @@ def _job_detail(j: Job) -> dict:
         "attempts":         j.attempts,
         "last_error":       j.last_error,
         "nfc_path":         j.nfc_s3_path,
+        "has_documents":    bool(j.documents_pdf_path),
         "started_at":       j.started_at.isoformat() if j.started_at else None,
         "created_at":       j.created_at.isoformat() if j.created_at else None,
     })
